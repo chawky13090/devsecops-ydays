@@ -18,10 +18,27 @@
       {{ semaphore_config_list.json | selectattr('name', 'equalto', semaphore_config_body.name) | list | first | default({}) }}
   no_log: "{{ semaphore_config_no_log }}"
 
+# Ansible évalue paresseusement chaque valeur d'un dictionnaire passé en "vars" : un identifiant y devient la
+# chaîne "7", que l'API refuse (400). Le corps est donc retypé ici une seule fois : tout champ "*_id" devient un
+# entier. Création, comparaison et mise à jour utilisent ce même corps, sinon "7" != 7 réécrirait à chaque passage.
+- name: "Build the typed request body for {{ semaphore_config_path }}"
+  ansible.builtin.set_fact:
+    semaphore_config_payload: >-
+      {{ semaphore_config_payload_raw if semaphore_config_payload_raw is mapping
+         else semaphore_config_payload_raw | from_json }}
+  vars:
+    semaphore_config_payload_raw: >-
+      {%- set out = {'project_id': semaphore_config_project_id | int} -%}
+      {%- for k, v in semaphore_config_body.items() -%}
+      {%- set _ = out.update({k: (v | int if k.endswith('_id') else v)}) -%}
+      {%- endfor -%}
+      {{ out | to_json }}
+  no_log: "{{ semaphore_config_no_log }}"
+
 # Diagnostic : affiche la requête pour les seuls objets sans secret (jamais keys ni environment)
 - name: "Show the request body for diagnostics in {{ semaphore_config_path }}"
   ansible.builtin.debug:
-    msg: "{{ semaphore_config_body | combine({'project_id': semaphore_config_project_id | int}) | to_json }}"
+    msg: "{{ semaphore_config_payload | to_json }}"
   when:
     - semaphore_config_path in semaphore_config_debug_paths
     - semaphore_config_path not in ['keys', 'environment']
@@ -33,7 +50,7 @@
     method: POST
     headers: "{{ semaphore_config_headers }}"
     body_format: json
-    body: "{{ semaphore_config_body | combine({'project_id': semaphore_config_project_id | int}) }}"
+    body: "{{ semaphore_config_payload }}"
     status_code: 201
     return_content: true
   register: semaphore_config_created
@@ -47,7 +64,7 @@
     semaphore_config_differs: >-
       {{ semaphore_config_update | bool and semaphore_config_existing | length > 0 and
          (semaphore_config_compare | map('extract', semaphore_config_existing) | list) !=
-         (semaphore_config_compare | map('extract', semaphore_config_body) | list) }}
+         (semaphore_config_compare | map('extract', semaphore_config_payload) | list) }}
   no_log: "{{ semaphore_config_no_log }}"
 
 - name: "Update the object in {{ semaphore_config_path }}"
@@ -56,8 +73,7 @@
     method: PUT
     headers: "{{ semaphore_config_headers }}"
     body_format: json
-    body: >-
-      {{ semaphore_config_body | combine({'project_id': semaphore_config_project_id | int, 'id': semaphore_config_existing.id}) }}
+    body: "{{ semaphore_config_payload | combine({'id': semaphore_config_existing.id | int}) }}"
     status_code: 204
   when: semaphore_config_differs | bool
   changed_when: true
