@@ -49,6 +49,17 @@
         validate: "/usr/sbin/sshd -t -f %s"
       notify: Restart sshd on Linux
       tags: sshd_conf
+
+    # Un client SSH transmet ses variables LC_* (ex: fr_FR.UTF-8) : si la locale n'existe pas
+    # sur la VM, Ansible refuse de démarrer. AcceptEnv s'accumule entre fichiers : on désactive la ligne d'origine.
+    - name: Refuse the locale variables sent by SSH clients
+      ansible.builtin.replace:
+        path: /etc/ssh/sshd_config
+        regexp: '^(AcceptEnv\s+LANG\s+LC_\*.*)$'
+        replace: '# \1'
+        validate: "/usr/sbin/sshd -t -f %s"
+      notify: Restart sshd on Linux
+      tags: sshd_conf
   tags: base_config
 
 - name: Enable the automatic security updates
