@@ -11,6 +11,7 @@ FICHIER="$ROOT/.secrets/lab.secrets.yml"
 CLES=(
   "gitlab_root_pass|mot de passe du compte root de GitLab"
   "semaphore_admin_pass|mot de passe du compte admin de Semaphore"
+  "splunk_uf_test_admin_pass|mot de passe admin du Splunk UF pour les essais depuis Semaphore (modèle de test)"
 )
 
 mot_de_passe() {
