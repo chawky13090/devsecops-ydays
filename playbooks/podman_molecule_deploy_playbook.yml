@@ -6,5 +6,6 @@
   vars:
     # Outils de test du projet, copiés sur la VM
     podman_molecule_requirements_src: "{{ playbook_dir }}/../requirements-molecule.txt"
+    podman_molecule_collections_src: "{{ playbook_dir }}/../requirements.yml"
   roles:
     - podman_molecule

@@ -134,18 +134,24 @@ B2als_v2 ≈ 0,08 $/h. L'ensemble allumé coûte environ **0,20 $/h** (≈ 5 $ p
 **Bonne pratique : `make lab-stop` à chaque fin de séance.** L'extinction automatique d'Azure
 n'existe pas en `denmarkeast`.
 
-## 7. Ce qui reste à faire (hors périmètre de cette étape)
+## 7. Test du rôle de Yohann (Molecule + Podman rootless)
+
+Scénario `molecule/podman` (en plus de `default`, qui utilise Docker). Résultat sur `vm-molecule`,
+Debian 13 : création, application du rôle, **idempotence**, vérification : tout passe.
+Particularité : Podman retire par défaut `CAP_DAC_READ_SEARCH` aux conteneurs ; le scénario la
+redonne explicitement (`capabilities`), car le rôle en a besoin pour lire des logs `root:adm 0640`.
+Seul Debian 13 est testé en Podman ; Debian 12 et Ubuntu restent couverts par `default` (Docker).
+
+## 8. Ce qui reste à faire (hors périmètre de cette étape)
 
 Le schéma du projet prévoit aussi ces outils, pas encore déployés :
 
 1. GitLab CE + Runner, OpenBao, DefectDojo, Renovate sur `vm-k3s-ci`.
 2. Semaphore sur `vm-ansible`.
 3. Pipeline GitLab CI : yamllint/ansible-lint, Gitleaks, Opengrep, Checkov, Molecule, Grype/Syft, ZAP.
-4. Le test Molecule du rôle UF utilise Docker dans `molecule.yml`. Sur `vm-molecule`, il faut
-   le driver Podman (`molecule-plugins[podman]`, déjà installé).
-5. La partie Windows du rôle de Yohann n'est testée par aucun test automatique.
+4. La partie Windows du rôle de Yohann n'est testée par aucun test automatique.
 
-## 8. Problèmes rencontrés
+## 9. Problèmes rencontrés
 
 | Symptôme | Cause | Solution |
 |---|---|---|

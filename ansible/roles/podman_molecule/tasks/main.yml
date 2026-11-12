@@ -3,7 +3,8 @@
   ansible.builtin.assert:
     that:
       - podman_molecule_requirements_src is defined and podman_molecule_requirements_src | length > 0
-    fail_msg: "Missing variable podman_molecule_requirements_src (path of the Molecule requirements.txt)."
+      - podman_molecule_collections_src is defined and podman_molecule_collections_src | length > 0
+    fail_msg: "Missing variables podman_molecule_requirements_src / podman_molecule_collections_src (playbook)."
   tags: molecule_var_check
 
 - name: Install Podman and Molecule on Debian
@@ -48,6 +49,23 @@
         virtualenv: "{{ podman_molecule_venv }}"
         virtualenv_command: "python3 -m venv"
       tags: molecule_package
+  tags: molecule_install
+
+# Molecule charge les collections du rôle testé (ansible.windows, community.crypto...)
+- name: Install the Ansible collections of the tested roles
+  block:
+    - name: Copy the collections requirements
+      ansible.builtin.copy:
+        src: "{{ podman_molecule_collections_src }}"
+        dest: "/home/{{ podman_molecule_user }}/requirements-collections.yml"
+        mode: "0644"
+      tags: molecule_collections
+
+    - name: Install the collections
+      ansible.builtin.command: "{{ podman_molecule_venv }}/bin/ansible-galaxy collection install -r /home/{{ podman_molecule_user }}/requirements-collections.yml"
+      register: podman_molecule_galaxy
+      changed_when: "'was installed successfully' in podman_molecule_galaxy.stdout"
+      tags: molecule_collections
   tags: molecule_install
 
 - name: Check Podman runs rootless

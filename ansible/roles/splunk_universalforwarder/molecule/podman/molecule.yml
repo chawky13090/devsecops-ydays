@@ -18,7 +18,9 @@ platforms:
     image: docker.io/library/debian:13
     command: /lib/systemd/systemd
     systemd: always
-    tmpfs: ["/run", "/run/lock"]
+    # Podman retire cette capacité par défaut ; le rôle en a besoin pour lire des logs root:adm 0640
+    capabilities:
+      - DAC_READ_SEARCH
 
 provisioner:
   name: ansible

@@ -30,8 +30,8 @@ lint: ## yamllint + ansible-lint
 	$(BIN)/yamllint .
 	$(BIN)/ansible-lint
 
-test: ## Test Molecule du rôle UF (à lancer sur vm-molecule)
-	cd $(UF_ROLE) && molecule test
+test: ## (sur vm-molecule) Test Molecule du rôle UF avec Podman rootless
+	cd $(UF_ROLE) && $(HOME)/.venv-molecule/bin/molecule test -s podman
 
 lab-up: ## Crée l'infrastructure chez le provider (PROVIDER=azure par défaut)
 	$(LAB) up
