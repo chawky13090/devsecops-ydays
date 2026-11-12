@@ -10,3 +10,4 @@ inventories/*/hosts.yml
 __pycache__/
 *.retry
 .ansible/
+sbom.json

@@ -1,8 +1,9 @@
 ---
 # Pipeline exécuté par le Runner de vm-molecule (shell executor, utilisateur gitlab-runner).
-# Les outils sont installés une fois dans un venv persistant hors du dépôt, puis réutilisés.
+# Les outils vivent hors du dépôt ($HOME du Runner) et sont réutilisés d'un job à l'autre.
 stages:
   - lint
+  - security
   - test
 
 default:
@@ -13,25 +14,57 @@ default:
 variables:
   UF_ROLE: ansible/roles/splunk_universalforwarder
 
-# $HOME est résolu par le shell du Runner (dans "variables:", GitLab le résoudrait à vide)
-.outils: &outils
-  - export CI_VENV="$HOME/ci-venv"
-  - python3 -m venv "$CI_VENV"
-  - "$CI_VENV/bin/pip install -q -r requirements-molecule.txt"
-  - export PATH="$CI_VENV/bin:$PATH"
-  - ansible-galaxy collection install -r requirements.yml
-
 lint:
   stage: lint
   script:
-    - *outils
+    - source scripts/ci_env.sh
     - yamllint .
     - ansible-lint
+
+# --- Sécurité : les 4 scanners tournent en parallèle, un résultat bloque le pipeline ---
+
+gitleaks:
+  stage: security
+  needs: []
+  variables:
+    GIT_DEPTH: "0"  # historique complet : un secret supprimé plus tard reste dans les anciens commits
+  script:
+    - scripts/ci_install_scanners.sh gitleaks
+    - $HOME/ci-tools/bin/gitleaks git . --redact --no-banner
+
+opengrep:
+  stage: security
+  needs: []
+  script:
+    - scripts/ci_install_scanners.sh opengrep
+    - $HOME/ci-tools/bin/opengrep scan --config auto --error --quiet .
+
+checkov:
+  stage: security
+  needs: []
+  script:
+    # Venv séparé : Checkov a ses propres dépendances, qui ne doivent pas gêner ansible-core
+    - python3 -m venv "$HOME/ci-venv-checkov"
+    - "$HOME/ci-venv-checkov/bin/pip install -q checkov==3.4.5"
+    - "$HOME/ci-venv-checkov/bin/checkov --config-file .checkov.yaml -d ."
+
+sbom_vulnerabilities:
+  stage: security
+  needs: []
+  script:
+    - scripts/ci_install_scanners.sh syft grype
+    - $HOME/ci-tools/bin/syft dir:. -q -o syft-json=sbom.json
+    - $HOME/ci-tools/bin/grype sbom:sbom.json --fail-on high
+  artifacts:
+    paths:
+      - sbom.json
+    expire_in: 1 week
+    when: always
 
 molecule_uf:
   stage: test
   needs: [lint]
   script:
-    - *outils
+    - source scripts/ci_env.sh
     - export XDG_RUNTIME_DIR="/run/user/$(id -u)"
     - cd "$UF_ROLE" && molecule test -s podman

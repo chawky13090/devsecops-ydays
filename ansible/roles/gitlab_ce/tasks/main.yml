@@ -168,6 +168,7 @@
         url: "https://127.0.0.1/-/readiness"
         headers:
           Host: "{{ gitlab_ce_hostname }}"
+        # checkov:skip=CKV_ANSIBLE_1: test de disponibilité sur 127.0.0.1 (bouclage local), certificat auto-signé
         validate_certs: false
         status_code: 200
       register: gitlab_ce_readiness

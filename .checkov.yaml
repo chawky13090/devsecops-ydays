@@ -1,0 +1,14 @@
+---
+# Configuration de Checkov (scan de sécurité du pipeline GitLab CI)
+framework:
+  - ansible
+  - gitlab_ci
+  - secrets
+skip-path:
+  - .venv
+skip-check:
+  # "Les blocs doivent avoir un rescue" : règle de style. Ici les blocs servent uniquement à
+  # grouper des tâches (tags, become) ; un échec doit arrêter le déploiement, pas être rattrapé.
+  - CKV2_ANSIBLE_3
+compact: true
+quiet: true
