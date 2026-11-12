@@ -1,0 +1,14 @@
+---
+- name: Install GitLab CE (CI/CD server)
+  hosts: gitlab
+  remote_user: ansible-user
+  become: false
+  vars:
+    # Variable du fichier de secrets (.secrets/lab.secrets.yml), traduite en variable du rôle
+    gitlab_ce_root_password: "{{ gitlab_root_pass }}"
+    # Nom et IP du serveur : les clients (Runner, contrôleur) le joignent par ce nom
+    gitlab_ce_hostname: gitlab.lab
+    gitlab_ce_ip: "{{ ansible_host }}"
+    gitlab_ce_external_url: "https://gitlab.lab"
+  roles:
+    - gitlab_ce

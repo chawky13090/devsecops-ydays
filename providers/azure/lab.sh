@@ -29,10 +29,10 @@ VNET="vnet-lab"; VNET_CIDR="10.104.0.0/16"
 SUBNET="snet-lab"
 NSG="nsg-lab"
 
-# Coût minimal : tailles les plus petites qui tiennent la charge (6 vCPU au total, le quota étudiant).
+# Coût minimal : tailles les plus petites qui tiennent la charge (5 vCPU au total, quota étudiant = 6).
 # Seul vm-k3s-ci a 4 Go : GitLab CE ne démarre pas avec moins.
 IMAGE="Debian:debian-13:13-gen2:latest"
-IP_ANSIBLE="10.104.1.10"; SIZE_ANSIBLE="Standard_B2als_v2"  # 2 vCPU / 4 Go : Ansible + Semaphore + linters
+IP_ANSIBLE="10.104.1.10"; SIZE_ANSIBLE="Standard_B1ms"       # 1 vCPU / 2 Go : Ansible
 IP_MOLECULE="10.104.1.20"; SIZE_MOLECULE="Standard_B1ms"    # 1 vCPU / 2 Go
 IP_K3S_CI="10.104.1.30"; SIZE_K3S_CI="Standard_B2als_v2"    # 2 vCPU / 4 Go
 IP_K3S_PROD="10.104.1.40"; SIZE_K3S_PROD="Standard_B1ms"    # 1 vCPU / 2 Go (K3s seul tient en 2 Go)
@@ -90,6 +90,11 @@ reseau() {
     --source-address-prefixes "$IP_ANSIBLE" "$IP_K3S_CI" "$IP_K3S_PROD" \
     --destination-address-prefixes "$IP_K3S_CI" "$IP_K3S_PROD" \
     --destination-port-ranges 80 443 -o none
+  # Le Runner (vm-molecule) joint GitLab (vm-k3s-ci) en HTTPS pour récupérer les jobs
+  az network nsg rule create -g "$RG" --nsg-name "$NSG" -n Allow-Runner-GitLab \
+    --priority 230 --direction Inbound --access Allow --protocol Tcp \
+    --source-address-prefixes "$IP_MOLECULE" --destination-address-prefixes "$IP_K3S_CI" \
+    --destination-port-ranges 443 -o none
   # Tout le reste entre les VMs du réseau est refusé
   az network nsg rule create -g "$RG" --nsg-name "$NSG" -n Deny-VNet-Inbound \
     --priority 4000 --direction Inbound --access Deny --protocol '*' \
@@ -160,6 +165,12 @@ all:
           ansible_host: $IP_K3S_CI
         vm-k3s-prod:
           ansible_host: $IP_K3S_PROD
+    gitlab:
+      hosts:
+        vm-k3s-ci:
+    runner:
+      hosts:
+        vm-molecule:
     # Sans IP publique : joignables en SSH à travers vm-ansible (rebond)
     via_rebond:
       children:

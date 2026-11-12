@@ -1,0 +1,6 @@
+---
+- name: Reconfigure GitLab on Linux
+  ansible.builtin.command: gitlab-ctl reconfigure
+  become: true
+  register: gitlab_ce_reconfigure
+  changed_when: true

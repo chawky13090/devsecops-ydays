@@ -1,0 +1,178 @@
+---
+- name: Check mandatory variables are provided
+  ansible.builtin.assert:
+    that:
+      - gitlab_ce_hostname is defined and gitlab_ce_hostname | length > 0
+      - gitlab_ce_ip is defined and gitlab_ce_ip | length > 0
+      - gitlab_ce_root_password is defined and gitlab_ce_root_password | length >= 12
+    fail_msg: "Missing or invalid variables (playbook / secrets): hostname, IP, root password (12 characters minimum)."
+  tags: gitlab_var_check
+
+- name: Check the OS is supported (Debian 13 x86_64 with systemd)
+  ansible.builtin.assert:
+    that:
+      - ansible_distribution == "Debian"
+      - ansible_architecture == "x86_64"
+      - ansible_service_mgr == "systemd"
+      - ansible_memtotal_mb >= 3500
+    fail_msg: "Unsupported host: GitLab needs Debian 13 x86_64 with systemd and at least 4 GB of RAM."
+  tags: os_check
+
+# ---------------------------------------------------------------------------
+# https://docs.gitlab.com/install/package/debian/
+# ---------------------------------------------------------------------------
+
+- name: Prepare the host for GitLab
+  become: true
+  block:
+    - name: Install the prerequisites
+      ansible.builtin.apt:
+        name: "{{ gitlab_ce_packages }}"
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+      tags: gitlab_package
+
+    - name: Create the swap file
+      ansible.builtin.command: "fallocate -l {{ gitlab_ce_swap_size_mb }}M {{ gitlab_ce_swap_file }}"
+      args:
+        creates: "{{ gitlab_ce_swap_file }}"
+      tags: gitlab_swap
+
+    - name: Restrict the swap file permissions
+      ansible.builtin.file:
+        path: "{{ gitlab_ce_swap_file }}"
+        owner: root
+        group: root
+        mode: "0600"
+      tags: gitlab_swap
+
+    - name: Format the swap file
+      ansible.builtin.command: "mkswap {{ gitlab_ce_swap_file }}"
+      register: gitlab_ce_mkswap
+      changed_when: gitlab_ce_mkswap.rc == 0
+      when: ansible_swaptotal_mb | int < 1024
+      tags: gitlab_swap
+
+    - name: Enable the swap file now and at boot
+      ansible.posix.mount:
+        src: "{{ gitlab_ce_swap_file }}"
+        path: none
+        fstype: swap
+        opts: sw
+        state: present
+      tags: gitlab_swap
+
+    - name: Activate the swap
+      ansible.builtin.command: "swapon {{ gitlab_ce_swap_file }}"
+      when: ansible_swaptotal_mb | int < 1024
+      changed_when: true
+      tags: gitlab_swap
+  tags: gitlab_install
+
+- name: Install GitLab CE
+  become: true
+  block:
+    - name: Download the GitLab repository key
+      ansible.builtin.get_url:
+        url: "{{ gitlab_ce_key_url }}"
+        dest: "{{ gitlab_ce_key_path }}"
+        owner: root
+        group: root
+        mode: "0644"
+      tags: gitlab_package
+
+    - name: Add the GitLab CE repository
+      ansible.builtin.deb822_repository:
+        name: gitlab_gitlab-ce
+        types: deb
+        uris: "{{ gitlab_ce_repo_url }}"
+        suites: "{{ ansible_distribution_release }}"
+        components: main
+        signed_by: "{{ gitlab_ce_key_path }}"
+        state: present
+      tags: gitlab_package
+
+    - name: Create the GitLab config directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - "{{ gitlab_ce_config_dir }}"
+        - "{{ gitlab_ce_ssl_dir }}"
+      tags: gitlab_conf
+
+    # Certificat privé : la CA du lab est le certificat lui-même (auto-signé).
+    # Les clients (Runner, contrôleur) lui font confiance explicitement.
+    - name: Create the private key of the GitLab certificate
+      community.crypto.openssl_privatekey:
+        path: "{{ gitlab_ce_ssl_dir }}/{{ gitlab_ce_hostname }}.key"
+        size: 2048
+        mode: "0600"
+      tags: gitlab_cert
+
+    - name: Create the certificate signing request
+      community.crypto.openssl_csr_pipe:
+        privatekey_path: "{{ gitlab_ce_ssl_dir }}/{{ gitlab_ce_hostname }}.key"
+        common_name: "{{ gitlab_ce_hostname }}"
+        subject_alt_name:
+          - "DNS:{{ gitlab_ce_hostname }}"
+          - "IP:{{ gitlab_ce_ip }}"
+      register: gitlab_ce_csr
+      changed_when: false
+      tags: gitlab_cert
+
+    - name: Self-sign the GitLab certificate
+      community.crypto.x509_certificate:
+        path: "{{ gitlab_ce_ssl_dir }}/{{ gitlab_ce_hostname }}.crt"
+        csr_content: "{{ gitlab_ce_csr.csr }}"
+        privatekey_path: "{{ gitlab_ce_ssl_dir }}/{{ gitlab_ce_hostname }}.key"
+        provider: selfsigned
+        selfsigned_not_after: "+{{ gitlab_ce_cert_days }}d"
+        mode: "0644"
+      notify: Reconfigure GitLab on Linux
+      tags: gitlab_cert
+
+    - name: Set the GitLab config
+      ansible.builtin.template:
+        src: gitlab.rb.j2
+        dest: "{{ gitlab_ce_config_dir }}/gitlab.rb"
+        owner: root
+        group: root
+        mode: "0600"
+      diff: false  # ne pas afficher le mot de passe root
+      notify: Reconfigure GitLab on Linux
+      tags: gitlab_conf
+
+    - name: Install the GitLab CE package
+      ansible.builtin.apt:
+        name: "gitlab-ce={{ gitlab_ce_version }}"
+        state: present
+        update_cache: true
+      notify: Reconfigure GitLab on Linux
+      tags: gitlab_package
+  tags: gitlab_config
+
+- name: Apply pending GitLab reconfigure before checking the status
+  ansible.builtin.meta: flush_handlers
+  tags: gitlab_status_check
+
+- name: Check GitLab status
+  block:
+    # GitLab met plusieurs minutes à être prêt après la configuration
+    - name: Check GitLab answers on HTTPS
+      ansible.builtin.uri:
+        url: "https://127.0.0.1/-/readiness"
+        headers:
+          Host: "{{ gitlab_ce_hostname }}"
+        validate_certs: false
+        status_code: 200
+      register: gitlab_ce_readiness
+      until: gitlab_ce_readiness.status == 200
+      retries: 30
+      delay: 10
+      tags: gitlab_status_check
+  tags: gitlab_status_check

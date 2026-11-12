@@ -1,0 +1,16 @@
+---
+galaxy_info:
+  role_name: gitlab_ce
+  namespace: ydays
+  author: Équipe DevSecOps
+  description: Install GitLab CE (Omnibus) tuned for a 4 GB VM, HTTPS with a private certificate
+  license: MIT
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - gitlab
+
+dependencies: []

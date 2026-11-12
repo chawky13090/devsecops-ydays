@@ -1,0 +1,21 @@
+#
+# {{ ansible_managed }}
+#
+external_url '{{ gitlab_ce_external_url }}'
+
+# HTTPS avec le certificat privé du lab (pas de Let's Encrypt : le serveur n'est pas public)
+letsencrypt['enable'] = false
+nginx['redirect_http_to_https'] = true
+nginx['ssl_certificate'] = "{{ gitlab_ce_ssl_dir }}/{{ gitlab_ce_hostname }}.crt"
+nginx['ssl_certificate_key'] = "{{ gitlab_ce_ssl_dir }}/{{ gitlab_ce_hostname }}.key"
+
+# Mot de passe du compte root, lu seulement au premier démarrage
+gitlab_rails['initial_root_password'] = '{{ gitlab_ce_root_password }}'
+
+# Réglages pour tenir dans 4 Go de RAM (partagés avec K3s)
+puma['worker_processes'] = 0
+sidekiq['concurrency'] = 5
+postgresql['shared_buffers'] = "128MB"
+prometheus_monitoring['enable'] = false
+gitlab_kas['enable'] = false
+registry['enable'] = false
