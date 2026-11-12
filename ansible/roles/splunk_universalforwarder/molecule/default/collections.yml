@@ -1,0 +1,6 @@
+---
+# Needed even on Linux: Ansible resolves every module of the role at load time,
+# including the Windows ones.
+collections:
+  - name: ansible.windows
+    version: ">=2.0.0"

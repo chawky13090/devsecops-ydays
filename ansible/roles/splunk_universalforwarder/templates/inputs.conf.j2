@@ -1,0 +1,24 @@
+#
+# This file is maintained by ansible
+# Any local changes will be reverted.
+###
+[default]
+host = {{ ansible_hostname }}
+{% if ansible_os_family == "Windows" %}
+{% for event_log in splunk_uf_windows_event_logs %}
+
+[WinEventLog://{{ event_log }}]
+disabled = false
+index = {{ splunk_uf_index }}
+{% endfor %}
+{% else %}
+{% for monitored_path in splunk_uf_linux_monitored_paths %}
+
+[monitor://{{ monitored_path }}]
+disabled = false
+index = {{ splunk_uf_index }}
+sourcetype = {{ splunk_uf_sourcetype }}
+blacklist = \.bz2$
+ignoreOlderThan = 14d
+{% endfor %}
+{% endif %}

@@ -1,0 +1,25 @@
+---
+- name: Prepare
+  hosts: all
+  gather_facts: false
+
+  tasks:
+    - name: Create the syslog-ng directories monitored by the forwarder
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop: "{{ splunk_uf_linux_monitored_paths }}"
+
+    # Different contents: Splunk skips files whose beginning is identical.
+    # root:adm 0640: the UF reads them through CAP_DAC_READ_SEARCH (systemd unit).
+    - name: Write a sample log file in each monitored directory
+      ansible.builtin.copy:
+        dest: "{{ item }}/molecule.log"
+        content: "molecule uf test event from {{ item }}\n"
+        owner: root
+        group: adm
+        mode: "0640"
+      loop: "{{ splunk_uf_linux_monitored_paths }}"

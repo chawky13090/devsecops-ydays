@@ -1,0 +1,73 @@
+---
+# Tests the role on every supported Linux distribution, in Docker containers
+# running systemd. Windows cannot run in Docker: the Windows tasks are only
+# covered by the syntax check here.
+# Images are built from Dockerfile.j2, whose CMD starts systemd:
+# "override_command: false" keeps that CMD.
+dependency:
+  name: galaxy
+  options:
+    requirements-file: collections.yml
+
+driver:
+  name: docker
+
+platforms:
+  - name: debian12
+    image: debian:12
+    override_command: false
+    privileged: true
+    cgroupns_mode: host
+    tmpfs: ["/run", "/run/lock"]
+    volumes: ["/sys/fs/cgroup:/sys/fs/cgroup:rw"]
+  - name: debian13
+    image: debian:13
+    override_command: false
+    privileged: true
+    cgroupns_mode: host
+    tmpfs: ["/run", "/run/lock"]
+    volumes: ["/sys/fs/cgroup:/sys/fs/cgroup:rw"]
+  - name: ubuntu2204
+    image: ubuntu:22.04
+    override_command: false
+    privileged: true
+    cgroupns_mode: host
+    tmpfs: ["/run", "/run/lock"]
+    volumes: ["/sys/fs/cgroup:/sys/fs/cgroup:rw"]
+  - name: ubuntu2404
+    image: ubuntu:24.04
+    override_command: false
+    privileged: true
+    cgroupns_mode: host
+    tmpfs: ["/run", "/run/lock"]
+    volumes: ["/sys/fs/cgroup:/sys/fs/cgroup:rw"]
+
+provisioner:
+  name: ansible
+  # Molecule ignores the repository ansible.cfg: same pipelining setting,
+  # needed to run tasks as "splunkfwd" (become_user)
+  config_options:
+    connection:
+      pipelining: true
+  env:
+    # Lets converge.yml find the role by its name (ansible/roles/)
+    ANSIBLE_ROLES_PATH: "${MOLECULE_PROJECT_DIRECTORY}/.."
+  inventory:
+    group_vars:
+      all:
+        # Shared by converge.yml and verify.yml
+        splunk_hf_address: "hf.molecule.test:9997"
+        splunk_ds_address: "ds.molecule.test:8089"
+        splunk_uf_index: "molecule_index"
+        splunk_uf_sourcetype: "molecule_sourcetype"
+        splunk_uf_admin_username: "admin"
+        splunk_uf_admin_password: "MoleculeTest123!"
+        splunk_uf_linux_monitored_paths:
+          - /var/lib/syslog-ng/splunkdata/windows
+          - /var/lib/syslog-ng/splunkdata/debian
+          - /var/lib/syslog-ng/splunkdata/ad-windows
+        splunk_uf_windows_event_logs:
+          - Application
+
+verifier:
+  name: ansible

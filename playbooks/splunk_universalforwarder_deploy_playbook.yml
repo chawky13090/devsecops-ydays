@@ -1,0 +1,42 @@
+---
+- name: Install Universal Forwarder (Splunk UF)
+  # Choose wisely your Semaphore inventory.
+  # Windows hosts need their WinRM connection variables in the inventory.
+  hosts: all
+  remote_user: ansible-user
+  # The role escalates privileges itself on Linux only ("become" breaks WinRM)
+  become: false
+  vars:
+    ansible_ssh_executable: /usr/bin/ssh
+    ansible_sftp_executable: /usr/bin/sftp
+
+    # Choose wisely your Semaphore variable group.
+    # Every Semaphore variable is used here, and only here:
+    #   splunk_uf_admin_user, splunk_uf_admin_pass, octet3_hf, octet4_hf, index
+    splunk_uf_admin_username: "{{ splunk_uf_admin_user }}"
+    splunk_uf_admin_password: "{{ splunk_uf_admin_pass }}"
+    # Heavy Forwarder (HF) receiving the UF logs
+    splunk_hf_address: "10.104.{{ octet3_hf }}.{{ octet4_hf }}:9997"
+    splunk_uf_index: "{{ index }}"
+
+    # Deployment Server (DS), optional
+    # splunk_ds_address: "x.x.x.x:8089"
+
+    # TODO: improve sourcetype attribution
+    splunk_uf_sourcetype: "allclient_flex_lab"
+
+    # Log sources: files monitored on Linux hosts
+    splunk_uf_linux_monitored_paths:
+      - /var/lib/syslog-ng/splunkdata/windows
+      - /var/lib/syslog-ng/splunkdata/debian
+      - /var/lib/syslog-ng/splunkdata/ad-windows
+
+    # Log sources: event logs forwarded by Windows hosts
+    splunk_uf_windows_event_logs:
+      - Application
+      - Security
+      - System
+
+  roles:
+    - splunk_universalforwarder
+

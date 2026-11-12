@@ -1,0 +1,134 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+
+  vars_files:
+    - "../../defaults/main.yml"
+
+  tasks:
+    - name: Get the UF user
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ splunk_uf_user }}"
+
+    - name: Assert UF user has the expected uid/gid
+      ansible.builtin.assert:
+        that:
+          - getent_passwd[splunk_uf_user][1] == splunk_uf_uid | string
+          - getent_passwd[splunk_uf_user][2] == splunk_uf_gid | string
+
+    - name: Gather service facts
+      ansible.builtin.service_facts:
+
+    - name: Assert UF service is running and enabled at boot
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.services[splunk_uf_linux_service + '.service'].state == "running"
+          - ansible_facts.services[splunk_uf_linux_service + '.service'].status == "enabled"
+
+    - name: Get the owner of the splunkd processes
+      ansible.builtin.command: ps -o user= -C splunkd
+      register: splunkd_owner
+      changed_when: false
+
+    - name: Assert splunkd does not run as root
+      ansible.builtin.assert:
+        that: splunkd_owner.stdout_lines | unique == [splunk_uf_user]
+
+    # UF 10.x opens no TCP management port by default: the CLI talks to
+    # splunkd through $SPLUNK_HOME/var/run/splunk/cli.socket.
+    # Authenticating with the admin account also proves that user-seed.conf
+    # (password hashed by Splunk at first start) was read.
+    - name: Get the UF version
+      ansible.builtin.command: "{{ splunk_uf_linux_home }}/bin/splunk version"
+      become: true
+      become_user: "{{ splunk_uf_user }}"
+      register: uf_version
+      changed_when: false
+
+    - name: Assert the expected UF release is installed
+      ansible.builtin.assert:
+        that: splunk_uf_release ~ " (build " ~ splunk_uf_build ~ ")" in uf_version.stdout
+
+    - name: Get the HF configured in outputs.conf with the admin account
+      ansible.builtin.command: >-
+        {{ splunk_uf_linux_home }}/bin/splunk list forward-server
+        -auth {{ splunk_uf_admin_username }}:{{ splunk_uf_admin_password }}
+      become: true
+      become_user: "{{ splunk_uf_user }}"
+      register: uf_forward_server
+      changed_when: false
+      retries: 6
+      delay: 10
+      until: uf_forward_server.rc == 0
+
+    - name: Assert logs are sent to the expected HF
+      ansible.builtin.assert:
+        that: splunk_hf_address in uf_forward_server.stdout
+
+    - name: Get the monitors loaded by Splunk
+      ansible.builtin.command: >-
+        {{ splunk_uf_linux_home }}/bin/splunk list monitor
+        -auth {{ splunk_uf_admin_username }}:{{ splunk_uf_admin_password }}
+      become: true
+      become_user: "{{ splunk_uf_user }}"
+      register: uf_monitors
+      changed_when: false
+
+    - name: Assert every path is monitored
+      ansible.builtin.assert:
+        that: item in uf_monitors.stdout
+      loop: "{{ splunk_uf_linux_monitored_paths }}"
+
+    - name: Get the settings of each monitored path
+      ansible.builtin.command: "{{ splunk_uf_linux_home }}/bin/splunk btool inputs list monitor://{{ item }}"
+      become: true
+      become_user: "{{ splunk_uf_user }}"
+      register: uf_monitor_settings
+      changed_when: false
+      loop: "{{ splunk_uf_linux_monitored_paths }}"
+
+    - name: Assert monitored paths use the expected index and sourcetype
+      ansible.builtin.assert:
+        that:
+          - "'index = ' ~ splunk_uf_index in item.stdout"
+          - "'sourcetype = ' ~ splunk_uf_sourcetype in item.stdout"
+      loop: "{{ uf_monitor_settings.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    # The sample logs of prepare.yml are root:adm 0640: reading them proves that
+    # CAP_DAC_READ_SEARCH (systemd unit) works for the UF
+    - name: Get the reading status of the monitored files
+      ansible.builtin.command: >-
+        {{ splunk_uf_linux_home }}/bin/splunk list inputstatus
+        -auth {{ splunk_uf_admin_username }}:{{ splunk_uf_admin_password }}
+      become: true
+      become_user: "{{ splunk_uf_user }}"
+      register: uf_input_status
+      changed_when: false
+      retries: 6
+      delay: 10
+      until: uf_input_status.stdout is search('molecule.log')
+
+    - name: Assert every sample log was read entirely by the UF
+      ansible.builtin.assert:
+        that:
+          - "'Insufficient permissions' not in uf_input_status.stdout"
+          - uf_input_status.stdout is search((item ~ '/molecule.log') | regex_escape ~ '\n(\t\t[^\n]*\n)*?\t\tpercent = 100.00')
+        fail_msg: "{{ item }}/molecule.log was not read entirely by the UF (permissions?)."
+      loop: "{{ splunk_uf_linux_monitored_paths }}"
+
+    - name: Get the DS polled by the UF
+      ansible.builtin.command: >-
+        {{ splunk_uf_linux_home }}/bin/splunk show deploy-poll
+        -auth {{ splunk_uf_admin_username }}:{{ splunk_uf_admin_password }}
+      become: true
+      become_user: "{{ splunk_uf_user }}"
+      register: uf_deploy_poll
+      changed_when: false
+
+    - name: Assert the expected DS is used
+      ansible.builtin.assert:
+        that: splunk_ds_address in uf_deploy_poll.stdout

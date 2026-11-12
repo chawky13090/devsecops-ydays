@@ -1,0 +1,9 @@
+# Tools needed to lint and test the role (pip install -r requirements.txt).
+# ansible-core 2.18 is the first release supporting Python 3.13 on targets (Debian 13).
+ansible-core>=2.18,<2.19
+ansible-lint>=24.2
+molecule>=24.2
+molecule-plugins[docker]>=23.5
+yamllint>=1.35
+# Controller-side WinRM client, needed to reach Windows hosts
+pywinrm>=0.4.3

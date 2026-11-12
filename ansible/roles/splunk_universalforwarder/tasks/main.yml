@@ -1,0 +1,281 @@
+---
+- name: Check mandatory variables (Semaphore variable group) are provided
+  ansible.builtin.assert:
+    that:
+      - splunk_uf_admin_username is defined
+      - splunk_uf_admin_password is defined and splunk_uf_admin_password | length >= 8
+      - splunk_hf_address is defined
+      - splunk_uf_index is defined and splunk_uf_index | length > 0
+      - splunk_uf_sourcetype is defined
+      - splunk_uf_linux_monitored_paths is defined
+      - splunk_uf_windows_event_logs is defined
+    fail_msg: "Missing or invalid variables (Semaphore variable group or playbook), see the failed assertion above."
+  tags: sema_var_check
+
+- name: Check the OS is supported (Debian/Ubuntu x86_64 with systemd)
+  ansible.builtin.assert:
+    that:
+      - ansible_architecture == "x86_64"
+      - ansible_service_mgr == "systemd"
+    fail_msg: "Unsupported OS: {{ ansible_distribution }} {{ ansible_architecture }} ({{ ansible_service_mgr }})."
+  when: ansible_os_family == "Debian"
+  tags: os_check
+
+- name: Check the OS is supported (Windows)
+  ansible.builtin.assert:
+    that: ansible_os_family == "Windows"
+    fail_msg: "Unsupported OS: {{ ansible_distribution }}."
+  when: ansible_os_family != "Debian"
+  tags: os_check
+
+# ---------------------------------------------------------------------------
+# Debian / Ubuntu
+# https://help.splunk.com/en/splunk-cloud-platform/forward-and-process-data/universal-forwarder-manual/9.4/install-the-universal-forwarder/install-a-nix-universal-forwarder
+# ---------------------------------------------------------------------------
+
+- name: Install UF on Debian/Ubuntu
+  become: true
+  block:
+    - name: Create UF group
+      ansible.builtin.group:
+        name: "{{ splunk_uf_group }}"
+        gid: "{{ splunk_uf_gid }}"
+        state: present
+      tags: uf_group
+
+    - name: Create UF user
+      ansible.builtin.user:
+        name: "{{ splunk_uf_user }}"
+        group: "{{ splunk_uf_group }}"
+        uid: "{{ splunk_uf_uid }}"
+        home: "{{ splunk_uf_linux_home }}"
+        create_home: false
+        state: present
+      tags: uf_user
+
+    - name: Download the UF package .deb
+      ansible.builtin.get_url:
+        url: "{{ splunk_uf_deb_url }}"
+        dest: "/var/tmp/{{ splunk_uf_deb | basename }}"
+        checksum: "{{ splunk_uf_deb_checksum }}"
+        mode: "0644"
+      tags: uf_download
+
+    - name: Install UF with .deb
+      ansible.builtin.apt:
+        deb: "/var/tmp/{{ splunk_uf_deb | basename }}"
+        state: present
+      notify: Restart UF on Linux
+      tags: uf_package
+  when: ansible_os_family == "Debian"
+  tags: uf_install
+
+- name: Configure UF on Debian/Ubuntu
+  become: true
+  block:
+    - name: Check if the UF admin account already exists
+      ansible.builtin.stat:
+        path: "{{ splunk_uf_linux_home }}/etc/passwd"
+      register: splunk_uf_passwd
+      tags: admin_conf
+
+    # Splunk reads user-seed.conf only at first start
+    - name: Set admin credentials through Semaphore (first start only)
+      ansible.builtin.template:
+        src: user-seed.conf.j2
+        dest: "{{ splunk_uf_linux_home }}/etc/system/local/user-seed.conf"
+        owner: "{{ splunk_uf_user }}"
+        group: "{{ splunk_uf_group }}"
+        mode: "0600"
+      diff: false  # do not print the password
+      when: not splunk_uf_passwd.stat.exists
+      tags: admin_conf
+
+    - name: Set deploymentclient config (DS)
+      ansible.builtin.template:
+        src: deploymentclient.conf.j2
+        dest: "{{ splunk_uf_linux_home }}/etc/system/local/deploymentclient.conf"
+        owner: "{{ splunk_uf_user }}"
+        group: "{{ splunk_uf_group }}"
+        mode: "0644"
+      when: splunk_ds_address is defined
+      notify: Restart UF on Linux
+      tags: ds_conf
+
+    - name: Set inputs config (log sources)
+      ansible.builtin.template:
+        src: inputs.conf.j2
+        dest: "{{ splunk_uf_linux_home }}/etc/system/local/inputs.conf"
+        owner: "{{ splunk_uf_user }}"
+        group: "{{ splunk_uf_group }}"
+        mode: "0644"
+      notify: Restart UF on Linux
+      tags: inputs_conf
+
+    - name: Set outputs config (HF)
+      ansible.builtin.template:
+        src: outputs.conf.j2
+        dest: "{{ splunk_uf_linux_home }}/etc/system/local/outputs.conf"
+        owner: "{{ splunk_uf_user }}"
+        group: "{{ splunk_uf_group }}"
+        mode: "0644"
+      notify: Restart UF on Linux
+      tags: outputs_conf
+  when: ansible_os_family == "Debian"
+  tags: uf_config
+
+- name: Start UF on Debian/Ubuntu
+  become: true
+  block:
+    # The unit accepts the license at first start (ExecStart --accept-license)
+    - name: Upload UF systemd unit
+      ansible.builtin.template:
+        src: splunkd.service.j2
+        dest: "/etc/systemd/system/{{ splunk_uf_linux_service }}.service"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart UF on Linux
+      tags: systemd_conf
+
+    - name: Set ownership of UF directory
+      ansible.builtin.file:
+        path: "{{ splunk_uf_linux_home }}"
+        owner: "{{ splunk_uf_user }}"
+        group: "{{ splunk_uf_group }}"
+        recurse: true
+        state: directory
+      tags: uf_home_owner
+
+    - name: Start UF service
+      ansible.builtin.systemd_service:
+        name: "{{ splunk_uf_linux_service }}"
+        state: started
+        enabled: true
+        daemon_reload: true
+      tags: uf_service
+  when: ansible_os_family == "Debian"
+  tags: uf_start
+
+# ---------------------------------------------------------------------------
+# Windows / Windows Server (no "become": WinRM already runs as administrator)
+# https://help.splunk.com/en/splunk-cloud-platform/forward-and-process-data/universal-forwarder-manual/10.6/install-the-universal-forwarder/install-a-windows-universal-forwarder
+# ---------------------------------------------------------------------------
+
+- name: Install UF on Windows
+  block:
+    - name: Download the UF package .msi
+      ansible.windows.win_get_url:
+        url: "{{ splunk_uf_msi_url }}"
+        dest: 'C:\Windows\Temp\{{ splunk_uf_msi | basename }}'
+        checksum: "{{ splunk_uf_msi_checksum }}"
+        checksum_algorithm: sha512
+        force: false
+      tags: uf_download
+
+    # LAUNCHSPLUNK=0: the UF starts only after its configuration is set
+    - name: Install UF with .msi
+      ansible.windows.win_package:
+        path: 'C:\Windows\Temp\{{ splunk_uf_msi | basename }}'
+        arguments:
+          - AGREETOLICENSE=Yes
+          - LAUNCHSPLUNK=0
+          # No random admin password written in clear in %TEMP%\splunk.log
+          - GENRANDOMPASSWORD=0
+        log_path: 'C:\Windows\Temp\splunkforwarder-install.log'
+        state: present
+      notify: Restart UF on Windows
+      tags: uf_package
+  when: ansible_os_family == "Windows"
+  tags: uf_install
+
+- name: Configure UF on Windows
+  block:
+    - name: Check if the UF admin account already exists
+      ansible.windows.win_stat:
+        path: '{{ splunk_uf_windows_home }}\etc\passwd'
+      register: splunk_uf_passwd
+      tags: admin_conf
+
+    # Splunk reads user-seed.conf only at first start
+    - name: Set admin credentials through Semaphore (first start only)
+      ansible.windows.win_template:
+        src: user-seed.conf.j2
+        dest: '{{ splunk_uf_windows_home }}\etc\system\local\user-seed.conf'
+      diff: false  # do not print the password
+      when: not splunk_uf_passwd.stat.exists
+      tags: admin_conf
+
+    - name: Set deploymentclient config (DS)
+      ansible.windows.win_template:
+        src: deploymentclient.conf.j2
+        dest: '{{ splunk_uf_windows_home }}\etc\system\local\deploymentclient.conf'
+      when: splunk_ds_address is defined
+      notify: Restart UF on Windows
+      tags: ds_conf
+
+    - name: Set inputs config (log sources)
+      ansible.windows.win_template:
+        src: inputs.conf.j2
+        dest: '{{ splunk_uf_windows_home }}\etc\system\local\inputs.conf'
+      notify: Restart UF on Windows
+      tags: inputs_conf
+
+    - name: Set outputs config (HF)
+      ansible.windows.win_template:
+        src: outputs.conf.j2
+        dest: '{{ splunk_uf_windows_home }}\etc\system\local\outputs.conf'
+      notify: Restart UF on Windows
+      tags: outputs_conf
+  when: ansible_os_family == "Windows"
+  tags: uf_config
+
+- name: Start UF on Windows
+  block:
+    - name: Start UF service
+      ansible.windows.win_service:
+        name: "{{ splunk_uf_windows_service }}"
+        state: started
+        start_mode: auto
+      tags: uf_service
+  when: ansible_os_family == "Windows"
+  tags: uf_start
+
+# ---------------------------------------------------------------------------
+# Status check: the service manager reports "started" even if splunkd
+# crashes right after, so ask Splunk itself.
+# ---------------------------------------------------------------------------
+
+- name: Apply pending UF restarts before checking the status
+  ansible.builtin.meta: flush_handlers
+  tags: uf_status_check
+
+- name: Check UF status on Debian/Ubuntu
+  become: true
+  block:
+    # --no-prompt: fails instead of waiting forever for the license prompt
+    # while splunkd has not accepted it yet (first start in progress)
+    - name: Check UF is running
+      ansible.builtin.command: "{{ splunk_uf_linux_home }}/bin/splunk status --no-prompt"
+      become: true
+      become_user: root
+      register: splunk_uf_status
+      changed_when: false
+      until: splunk_uf_status.rc == 0
+      retries: 6
+      delay: 10
+  when: ansible_os_family == "Debian"
+  tags: uf_status_check
+
+- name: Check UF status on Windows
+  block:
+    # --no-prompt: same as on Linux
+    - name: Check UF is running
+      ansible.windows.win_command: '"{{ splunk_uf_windows_home }}\bin\splunk.exe" status --no-prompt'
+      register: splunk_uf_status
+      changed_when: false
+      until: splunk_uf_status.rc == 0
+      retries: 6
+      delay: 10
+  when: ansible_os_family == "Windows"
+  tags: uf_status_check

@@ -1,0 +1,30 @@
+---
+# The .deb package always creates "splunkfwd": keep this name on Linux
+splunk_uf_user: "splunkfwd"
+splunk_uf_group: "splunkfwd"
+splunk_uf_uid: 10011
+splunk_uf_gid: 10011
+
+# UF release: update the release, the build and both checksums together
+# (checksums: <package URL>.sha512 on download.splunk.com).
+# Upgrades are not handled by the role: stop the UF before changing the release.
+splunk_uf_release: "10.6.0.5"
+splunk_uf_build: "86587d4e3b27"
+splunk_uf_url: "https://download.splunk.com/products/universalforwarder/releases/{{ splunk_uf_release }}"
+splunk_uf_deb: "/linux/splunkforwarder-{{ splunk_uf_release }}-{{ splunk_uf_build }}-linux-amd64.deb"
+splunk_uf_msi: "/windows/splunkforwarder-{{ splunk_uf_release }}-{{ splunk_uf_build }}-windows-x64.msi"
+
+splunk_uf_deb_url: "{{ splunk_uf_url }}{{ splunk_uf_deb }}"
+splunk_uf_msi_url: "{{ splunk_uf_url }}{{ splunk_uf_msi }}"
+
+# get_url expects "<algorithm>:<hash>", win_get_url expects the hash alone
+splunk_uf_deb_checksum: "sha512:68ce806204be7c47dda07a5da2d4aaad719ded95884d6f2e34d66bbcd7007ec02d2133f7cb0f1f551521649a6e1f86c8619b70de6bf860b2ac7ec6e774465da6"
+splunk_uf_msi_checksum: "b35ee612e51d6e4b73ef9eb7a5c0ba3ce9b89bf7cf716f75ba2bfc394ff4fe90e6a0ac4db1712fa6e7268c264616f82322594d52c09269eef34e54e6702cb7b6"
+
+# Install directories set by the UF packages
+splunk_uf_linux_home: "/opt/splunkforwarder"
+splunk_uf_windows_home: 'C:\Program Files\SplunkUniversalForwarder'
+
+# Service names: Linux unit from templates/splunkd.service.j2, Windows service from the .msi
+splunk_uf_linux_service: "SplunkForwarder"
+splunk_uf_windows_service: "SplunkForwarder"
