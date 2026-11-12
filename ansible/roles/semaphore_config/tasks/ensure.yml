@@ -1,0 +1,64 @@
+---
+# Crée un objet de projet Semaphore s'il manque, le met à jour s'il diffère, et mémorise son identifiant.
+# Entrées : semaphore_config_path (ex: repositories), semaphore_config_body (dict, avec "name"),
+#           semaphore_config_compare (clés à comparer pour détecter une dérive), semaphore_config_update (booléen).
+# Sortie  : semaphore_config_ids["<chemin>/<nom>"] = identifiant.
+- name: "List existing {{ semaphore_config_path }}"
+  ansible.builtin.uri:
+    url: "{{ semaphore_config_api }}/api/project/{{ semaphore_config_project_id }}/{{ semaphore_config_path }}"
+    headers: "{{ semaphore_config_headers }}"
+    return_content: true
+  register: semaphore_config_list
+  no_log: "{{ semaphore_config_no_log }}"
+  changed_when: false
+
+- name: "Look up the object by name in {{ semaphore_config_path }}"
+  ansible.builtin.set_fact:
+    semaphore_config_existing: >-
+      {{ semaphore_config_list.json | selectattr('name', 'equalto', semaphore_config_body.name) | list | first | default({}) }}
+  no_log: "{{ semaphore_config_no_log }}"
+
+- name: "Create the object in {{ semaphore_config_path }}"
+  ansible.builtin.uri:
+    url: "{{ semaphore_config_api }}/api/project/{{ semaphore_config_project_id }}/{{ semaphore_config_path }}"
+    method: POST
+    headers: "{{ semaphore_config_headers }}"
+    body_format: json
+    body: "{{ semaphore_config_body | combine({'project_id': semaphore_config_project_id | int}) }}"
+    status_code: 201
+    return_content: true
+  register: semaphore_config_created
+  when: semaphore_config_existing | length == 0
+  changed_when: true
+  no_log: "{{ semaphore_config_no_log }}"
+
+# Les clés comparées sont celles que l'API renvoie en lecture (jamais les secrets)
+- name: "Detect a difference on the object in {{ semaphore_config_path }}"
+  ansible.builtin.set_fact:
+    semaphore_config_differs: >-
+      {{ semaphore_config_update | bool and semaphore_config_existing | length > 0 and
+         (semaphore_config_compare | map('extract', semaphore_config_existing) | list) !=
+         (semaphore_config_compare | map('extract', semaphore_config_body) | list) }}
+  no_log: "{{ semaphore_config_no_log }}"
+
+- name: "Update the object in {{ semaphore_config_path }}"
+  ansible.builtin.uri:
+    url: "{{ semaphore_config_api }}/api/project/{{ semaphore_config_project_id }}/{{ semaphore_config_path }}/{{ semaphore_config_existing.id }}"
+    method: PUT
+    headers: "{{ semaphore_config_headers }}"
+    body_format: json
+    body: >-
+      {{ semaphore_config_body | combine({'project_id': semaphore_config_project_id | int, 'id': semaphore_config_existing.id}) }}
+    status_code: 204
+  when: semaphore_config_differs | bool
+  changed_when: true
+  no_log: "{{ semaphore_config_no_log }}"
+
+- name: "Remember the identifier of the object in {{ semaphore_config_path }}"
+  ansible.builtin.set_fact:
+    semaphore_config_ids: >-
+      {{ semaphore_config_ids | default({}) | combine({
+           semaphore_config_path ~ '/' ~ semaphore_config_body.name:
+           (semaphore_config_created.json.id if semaphore_config_created.json is defined else semaphore_config_existing.id)
+         }) }}
+  no_log: "{{ semaphore_config_no_log }}"

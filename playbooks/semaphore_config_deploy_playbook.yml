@@ -1,0 +1,16 @@
+---
+# Configure Semaphore par son API : projet, clés SSH, dépôt, inventaire, secrets et un modèle de tâche par playbook.
+# À lancer après semaphore_deploy_playbook.yml. Idempotent : ne crée que ce qui manque et corrige les dérives.
+- name: Configure Semaphore (project, keys, repository, inventory, templates)
+  hosts: controleur
+  remote_user: ansible-user
+  become: false
+  vars:
+    # Variables du fichier de secrets (.secrets/lab.secrets.yml), traduites en variables du rôle
+    semaphore_config_admin_password: "{{ semaphore_admin_pass }}"
+    # Secrets que les playbooks lancés depuis Semaphore attendent : chiffrés dans Semaphore, jamais dans git
+    semaphore_config_secrets:
+      gitlab_root_pass: "{{ gitlab_root_pass }}"
+      semaphore_admin_pass: "{{ semaphore_admin_pass }}"
+  roles:
+    - semaphore_config

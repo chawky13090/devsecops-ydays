@@ -1,0 +1,177 @@
+---
+- name: Check mandatory variables are provided
+  ansible.builtin.assert:
+    that:
+      - semaphore_config_admin_password is defined and semaphore_config_admin_password | length >= 12
+      - semaphore_config_templates | length > 0
+    fail_msg: "Missing or invalid variables (playbook / secrets): semaphore_config_admin_password and the templates list."
+  tags: semaphore_config_var_check
+
+- name: Check the private key files exist on this machine
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ semaphore_config_lab_key_file }}"
+    - "{{ semaphore_config_git_key_file }}"
+  register: semaphore_config_key_stat
+  failed_when: not semaphore_config_key_stat.stat.exists
+  tags: semaphore_config_var_check
+
+- name: Log in to the Semaphore API
+  ansible.builtin.uri:
+    url: "{{ semaphore_config_api }}/api/auth/login"
+    method: POST
+    body_format: json
+    body:
+      auth: "{{ semaphore_config_admin_login }}"
+      password: "{{ semaphore_config_admin_password }}"
+    status_code: 204
+  register: semaphore_config_login
+  changed_when: false
+  no_log: "{{ semaphore_config_no_log }}"
+  tags: semaphore_config_project
+
+- name: Keep the session cookie
+  ansible.builtin.set_fact:
+    semaphore_config_headers:
+      Cookie: "{{ semaphore_config_login.cookies_string }}"
+  no_log: "{{ semaphore_config_no_log }}"
+  tags: semaphore_config_project
+
+# ---------------------------------------------------------------------------
+# Projet
+# ---------------------------------------------------------------------------
+- name: Configure the Semaphore project
+  tags: semaphore_config_project
+  block:
+    - name: List the projects
+      ansible.builtin.uri:
+        url: "{{ semaphore_config_api }}/api/projects"
+        headers: "{{ semaphore_config_headers }}"
+        return_content: true
+      register: semaphore_config_projects
+      changed_when: false
+
+    - name: Create the project if it is missing
+      ansible.builtin.uri:
+        url: "{{ semaphore_config_api }}/api/projects"
+        method: POST
+        headers: "{{ semaphore_config_headers }}"
+        body_format: json
+        body:
+          name: "{{ semaphore_config_project_name }}"
+        status_code: 201
+        return_content: true
+      register: semaphore_config_project_created
+      when: semaphore_config_project_name not in (semaphore_config_projects.json | map(attribute='name') | list)
+      changed_when: true
+
+    - name: Keep the project identifier
+      ansible.builtin.set_fact:
+        semaphore_config_project_id: >-
+          {{ semaphore_config_project_created.json.id if semaphore_config_project_created.json is defined
+             else (semaphore_config_projects.json | selectattr('name', 'equalto', semaphore_config_project_name) | first).id }}
+
+# ---------------------------------------------------------------------------
+# Clés SSH : lues sur cette machine, chiffrées par Semaphore, jamais relues (donc créées une seule fois)
+# ---------------------------------------------------------------------------
+- name: Store the SSH keys
+  tags: semaphore_config_keys
+  block:
+    - name: Store the SSH key used to reach the lab VMs
+      ansible.builtin.include_tasks: ensure.yml
+      vars:
+        semaphore_config_path: keys
+        semaphore_config_update: false
+        semaphore_config_compare: [name]
+        semaphore_config_body:
+          name: lab-ssh
+          type: ssh
+          ssh:
+            login: "{{ semaphore_config_lab_key_login }}"
+            passphrase: ""
+            private_key: "{{ lookup('ansible.builtin.file', semaphore_config_lab_key_file) }}"
+
+    - name: Store the read-only GitHub deploy key
+      ansible.builtin.include_tasks: ensure.yml
+      vars:
+        semaphore_config_path: keys
+        semaphore_config_update: false
+        semaphore_config_compare: [name]
+        semaphore_config_body:
+          name: github-deploy
+          type: ssh
+          ssh:
+            login: git
+            passphrase: ""
+            private_key: "{{ lookup('ansible.builtin.file', semaphore_config_git_key_file) }}"
+
+# ---------------------------------------------------------------------------
+# Dépôt, inventaire, secrets, modèles de tâches
+# ---------------------------------------------------------------------------
+- name: Declare the repository and the inventory
+  tags: semaphore_config_repository
+  block:
+    - name: Declare the repository
+      ansible.builtin.include_tasks: ensure.yml
+      vars:
+        semaphore_config_path: repositories
+        semaphore_config_update: true
+        semaphore_config_compare: [git_url, git_branch, ssh_key_id]
+        semaphore_config_body:
+          name: devsecops
+          git_url: "{{ semaphore_config_repository_url }}"
+          git_branch: "{{ semaphore_config_repository_branch }}"
+          ssh_key_id: "{{ semaphore_config_ids['keys/github-deploy'] }}"
+
+    - name: Declare the inventory
+      ansible.builtin.include_tasks: ensure.yml
+      vars:
+        semaphore_config_path: inventory
+        semaphore_config_update: true
+        semaphore_config_compare: [type, inventory, repository_id, ssh_key_id]
+        semaphore_config_body:
+          name: lab
+          type: file
+          inventory: "{{ semaphore_config_inventory_path }}"
+          repository_id: "{{ semaphore_config_ids['repositories/devsecops'] }}"
+          ssh_key_id: "{{ semaphore_config_ids['keys/lab-ssh'] }}"
+
+- name: Store the secret variables
+  tags: semaphore_config_environment
+  block:
+    # Les valeurs secrètes ne sont pas relisibles : on ne les envoie qu'à la création, ou si "force" est demandé
+    - name: Declare the environment with its secret variables
+      ansible.builtin.include_tasks: ensure.yml
+      vars:
+        semaphore_config_path: environment
+        semaphore_config_update: "{{ semaphore_config_secrets_force }}"
+        semaphore_config_compare: [name]
+        semaphore_config_body:
+          name: lab-secrets
+          json: "{}"
+          env: "{}"
+          secrets: >-
+            {{ semaphore_config_secrets | dict2items(key_name='name', value_name='secret')
+               | map('combine', {'type': 'var', 'operation': 'create'}) | list }}
+
+- name: Declare the task templates
+  tags: semaphore_config_templates
+  block:
+    - name: Declare one template per playbook
+      ansible.builtin.include_tasks: ensure.yml
+      vars:
+        semaphore_config_path: templates
+        semaphore_config_update: true
+        semaphore_config_compare: [playbook, inventory_id, repository_id, environment_id]
+        semaphore_config_body:
+          name: "{{ item.name }}"
+          playbook: "{{ item.playbook }}"
+          app: ansible
+          type: ""
+          inventory_id: "{{ semaphore_config_ids['inventory/lab'] }}"
+          repository_id: "{{ semaphore_config_ids['repositories/devsecops'] }}"
+          environment_id: "{{ semaphore_config_ids['environment/lab-secrets'] }}"
+      loop: "{{ semaphore_config_templates }}"
+      loop_control:
+        label: "{{ item.name }}"

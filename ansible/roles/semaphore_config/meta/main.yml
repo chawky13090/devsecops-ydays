@@ -1,0 +1,16 @@
+---
+galaxy_info:
+  role_name: semaphore_config
+  namespace: ydays
+  author: Équipe DevSecOps
+  description: Configure Semaphore through its API - project, SSH keys, repository, inventory, secrets and task templates
+  license: MIT
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - semaphore
+
+dependencies: []

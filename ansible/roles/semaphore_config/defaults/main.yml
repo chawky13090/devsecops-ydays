@@ -1,0 +1,38 @@
+---
+# Valeurs techniques : configuration de Semaphore par son API (projet, clés, dépôt, inventaire, modèles de tâches)
+semaphore_config_api: "http://127.0.0.1:3000"
+semaphore_config_admin_login: admin
+semaphore_config_project_name: devsecops
+
+# Dépôt cloné par Semaphore : GitHub, en lecture seule avec la clé de déploiement du poste de pilotage
+semaphore_config_repository_url: "git@github.com:chawky13090/devsecops-ydays.git"
+semaphore_config_repository_branch: main
+# Clés privées lues sur la machine qui exécute le rôle (vm-ansible), puis chiffrées dans Semaphore.
+# Seule la copie chiffrée reste dans Semaphore ; elles ne sont jamais affichées ni réécrites.
+semaphore_config_lab_key_file: /home/ansible-user/.ssh/id_lab        # accès SSH aux VMs du lab
+semaphore_config_lab_key_login: ansible-user
+semaphore_config_git_key_file: /home/ansible-user/.ssh/id_github     # clé de déploiement GitHub (lecture seule)
+semaphore_config_inventory_path: inventories/lab/hosts.yml
+
+# Variables secrètes passées aux playbooks (ex: mot de passe root de GitLab) : {nom: valeur}, fournies par le
+# playbook depuis le fichier de secrets. Elles sont chiffrées dans Semaphore (environnement "lab-secrets").
+semaphore_config_secrets: {}
+# Les valeurs ne sont pas relisibles dans Semaphore : un secret déjà enregistré n'est réécrit que si true
+semaphore_config_secrets_force: false
+
+# Un modèle de tâche par playbook, lancé depuis l'interface web : {name, playbook}
+semaphore_config_templates:
+  - { name: "Tout le lab (site)", playbook: playbooks/site_playbook.yml }
+  - { name: "Socle Debian", playbook: playbooks/base_debian_deploy_playbook.yml }
+  - { name: "Podman et Molecule", playbook: playbooks/podman_molecule_deploy_playbook.yml }
+  - { name: "K3s", playbook: playbooks/k3s_deploy_playbook.yml }
+  - { name: "Semaphore", playbook: playbooks/semaphore_deploy_playbook.yml }
+  - { name: "GitLab CE", playbook: playbooks/gitlab_ce_deploy_playbook.yml }
+  - { name: "Projet GitLab", playbook: playbooks/gitlab_project_deploy_playbook.yml }
+  - { name: "GitLab Runner", playbook: playbooks/gitlab_runner_deploy_playbook.yml }
+  - { name: "Renovate", playbook: playbooks/gitlab_renovate_deploy_playbook.yml }
+  - { name: "Splunk Universal Forwarder", playbook: playbooks/splunk_universalforwarder_deploy_playbook.yml }
+
+# Masque les requêtes d'API dans les journaux (elles contiennent des clés privées et des secrets).
+# À passer à false uniquement pour diagnostiquer une erreur, puis à remettre.
+semaphore_config_no_log: true
