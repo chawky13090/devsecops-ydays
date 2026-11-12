@@ -140,12 +140,12 @@
 - name: Store the secret variables
   tags: semaphore_config_environment
   block:
-    # Les valeurs secrètes ne sont pas relisibles : on ne les envoie qu'à la création, ou si "force" est demandé
+    # Les valeurs secrètes ne sont pas relisibles : on ne les envoie qu'à la création de l'environnement
     - name: Declare the environment with its secret variables
       ansible.builtin.include_tasks: ensure.yml
       vars:
         semaphore_config_path: environment
-        semaphore_config_update: "{{ semaphore_config_secrets_force }}"
+        semaphore_config_update: false
         semaphore_config_compare: [name]
         semaphore_config_body:
           name: lab-secrets

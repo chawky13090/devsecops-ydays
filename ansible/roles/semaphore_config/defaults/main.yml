@@ -16,9 +16,10 @@ semaphore_config_inventory_path: inventories/lab/hosts.yml
 
 # Variables secrètes passées aux playbooks (ex: mot de passe root de GitLab) : {nom: valeur}, fournies par le
 # playbook depuis le fichier de secrets. Elles sont chiffrées dans Semaphore (environnement "lab-secrets").
+# Les valeurs ne sont pas relisibles dans Semaphore : elles ne sont envoyées qu'à la création de l'environnement.
+# Pour changer un secret : supprimer l'environnement "lab-secrets" dans Semaphore, puis relancer le playbook
+# (il le recrée avec les valeurs actuelles et repointe les modèles de tâches).
 semaphore_config_secrets: {}
-# Les valeurs ne sont pas relisibles dans Semaphore : un secret déjà enregistré n'est réécrit que si true
-semaphore_config_secrets_force: false
 
 # Un modèle de tâche par playbook, lancé depuis l'interface web : {name, playbook}
 semaphore_config_templates:
