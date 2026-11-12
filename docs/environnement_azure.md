@@ -93,6 +93,7 @@ rôle de Yohann (voir `README.md` à la racine).
 | `gitlab_ce` | `vm-k3s-ci` (groupe `gitlab`) | GitLab CE (paquet Omnibus), swap 4 Go, HTTPS avec certificat auto-signé |
 | `gitlab_runner` | `vm-molecule` (groupe `runner`) | GitLab Runner (shell executor), confiance au certificat de GitLab, Podman rootless, swap de 2 Go |
 | `semaphore` | `vm-ansible` (groupe `controleur`) | Semaphore (édition communautaire, paquet vérifié par checksum), service systemd sur `127.0.0.1:3000`, compte admin |
+| `semaphore_config` | `vm-ansible` (groupe `controleur`) | Configure Semaphore par son API : projet, clés SSH, dépôt, inventaire, secrets, un modèle de tâche par playbook |
 | `gitlab_project` | `vm-k3s-ci` (groupe `gitlab`) | Projet GitLab `root/devsecops` et clés SSH publiques autorisées à pousser |
 | `gitlab_renovate` | `vm-k3s-ci` (groupe `gitlab`) | Jeton de Renovate (variable CI masquée, renouvelé avant expiration) et planification hebdomadaire |
 | `splunk_universalforwarder` | (exemple de Yohann) | Installe le Splunk UF sur Debian/Ubuntu/Windows. Testé par Molecule |
@@ -102,8 +103,9 @@ rôle de Yohann (voir `README.md` à la racine).
 | `base_debian_deploy_playbook.yml` | `all` | `base_debian` |
 | `podman_molecule_deploy_playbook.yml` | `molecule` | `podman_molecule` |
 | `k3s_deploy_playbook.yml` | `k3s` | `k3s` |
-| `site_playbook.yml` | tout | enchaîne tout dans l'ordre : socle, Molecule, K3s, Semaphore, GitLab, projet, Runner, Renovate |
+| `site_playbook.yml` | tout | enchaîne tout dans l'ordre : socle, Molecule, K3s, Semaphore et sa configuration, GitLab, projet, Runner, Renovate |
 | `semaphore_deploy_playbook.yml` | `controleur` | `semaphore` |
+| `semaphore_config_deploy_playbook.yml` | `controleur` | `semaphore_config` |
 | `gitlab_ce_deploy_playbook.yml` | `gitlab` | `gitlab_ce` |
 | `gitlab_project_deploy_playbook.yml` | `gitlab` | `gitlab_project` |
 | `gitlab_runner_deploy_playbook.yml` | `gitlab`, puis `runner` | crée le Runner dans GitLab, puis `gitlab_runner` |
@@ -171,6 +173,7 @@ idempotente (la relancer ne change rien si tout est déjà en place).
 | Runner (création dans GitLab, installation, swap) | playbook et rôle `gitlab_runner` |
 | Jeton, variable CI et planification de Renovate | rôle `gitlab_renovate` |
 | Semaphore (paquet, service, compte admin) | rôle `semaphore` |
+| Semaphore (projet, clés, dépôt, inventaire, secrets, modèles de tâches) | rôle `semaphore_config` |
 | Tailles des VMs et contrôle du quota | `providers/azure/lab.sh` (`LAB_PROFILE`) |
 | Mots de passe (root GitLab, admin Semaphore) | `scripts/generate_secrets.sh` (jamais commité) |
 | Clé SSH et remote de ton poste | `scripts/setup_gitlab_remote.sh` |
@@ -220,6 +223,17 @@ Les scanners sont installés dans `$HOME/ci-tools` du Runner (versions épinglé
 `scripts/ci_install_scanners.sh`). Règle Checkov ignorée : `CKV2_ANSIBLE_3` (« rescue obligatoire »), règle de
 style sans intérêt ici ; la raison est écrite dans `.checkov.yaml`.
 
+**Semaphore** (interface web pour lancer les playbooks). `make tunnel-semaphore` puis `http://localhost:3000`,
+compte `admin` (mot de passe `semaphore_admin_pass` dans `.secrets/lab.secrets.yml`). Le rôle `semaphore_config`
+y crée, par l'API : le projet `devsecops`, deux clés SSH (`lab-ssh` pour joindre les VMs, `github-deploy`, clé de
+déploiement GitHub en lecture seule), le dépôt, l'inventaire `inventories/lab/hosts.yml`, un environnement
+`lab-secrets` et **un modèle de tâche par playbook** (« Tout le lab », « GitLab CE », « Renovate »...). Les
+clés privées sont lues sur `vm-ansible` et chiffrées par Semaphore : elles ne sont jamais relues, donc créées une
+seule fois. Les secrets du fichier de secrets (`gitlab_root_pass`, `semaphore_admin_pass`) sont passés aux
+playbooks comme variables chiffrées. Vérifié en lançant un modèle depuis Semaphore (succès, secrets transmis).
+Pour **changer un secret** : supprimer l'environnement `lab-secrets` dans Semaphore puis relancer
+`semaphore_config_deploy_playbook.yml` ; il est recréé et les modèles sont repointés (testé).
+
 **Renovate** (mises à jour des versions épinglées). Chaque lundi à 04:00 UTC, une planification GitLab lance
 un pipeline qui ne contient que le job `renovate` : un conteneur Podman exécute Renovate, qui ouvre une Merge
 Request par dépendance dépassée. Cette Merge Request déclenche le pipeline complet (lint, scanners, Molecule),
@@ -249,11 +263,11 @@ par `lab-up` : il faut les redimensionner (ou recréer le lab) pour passer au pr
 1. **DefectDojo** et **OpenBao** sur `vm-k3s-ci` : GitLab occupe déjà l'essentiel des 4 Go de cette VM. À
    déployer avec le profil `complet` (16 Go).
 2. **ZAP** (test dynamique) : il faut d'abord une application web à scanner (prévue sur `vm-k3s-prod`).
-3. **Semaphore : configuration des projets.** Le service est installé (rôle `semaphore`), mais ses projets,
-   inventaires, clés et modèles de tâches (variable groups, survey) restent à créer, idéalement par l'API
-   de Semaphore, pour que tout soit rejouable.
-4. Tests Molecule pour `gitlab_ce`, `gitlab_runner`, `gitlab_project`, `gitlab_renovate` et `semaphore` : ils
-   exigent un vrai GitLab ou systemd complet, un conteneur de test simple ne suffit pas.
+3. **Semaphore : champs de saisie (survey).** Les modèles de tâches existent, mais aucun n'a encore de
+   formulaire de saisie (variables demandées au lancement), prévu par la méthodologie du README.
+4. Tests Molecule pour `gitlab_ce`, `gitlab_runner`, `gitlab_project`, `gitlab_renovate`, `semaphore` et
+   `semaphore_config` : ils exigent un vrai GitLab, systemd complet ou un Semaphore en marche, un conteneur de
+   test simple ne suffit pas.
 5. La partie Windows du rôle de Yohann n'est testée par aucun test automatique.
 
 ## 10. Problèmes rencontrés
@@ -267,6 +281,8 @@ par `lab-up` : il faut les redimensionner (ou recréer le lab) pour passer au pr
 | Ansible : `unsupported locale setting` | Le client SSH envoie `LC_*=fr_FR.UTF-8`, absente de la VM | `base_debian` retire `AcceptEnv LC_*` de sshd |
 | Runner : enregistrement ignoré sans erreur | Le paquet crée un `config.toml` vide | Test sur la section `[[runners]]`, pas sur le fichier |
 | `generate_secrets.sh` s'arrêtait sans créer le fichier | `tr \| head` sous `pipefail` : SIGPIPE | Génération par `openssl rand \| tr \| cut` |
+| API Semaphore : `400 Bad Request` à la création du dépôt | Un identifiant passe en chaîne (`"7"`) dans un dictionnaire de `vars` | Corps retypé une fois (`*_id` en entier) dans `ensure.yml` |
+| Rôle Semaphore : option `force` sans effet | Elle ne comparait que le nom, jamais modifié | Supprimée ; rotation par suppression de l'environnement |
 | Semaphore : 2e passage en échec sur le compte admin | `user add` panique (`UNIQUE constraint failed`), sans le mot « exist » | Test de connexion avant de créer le compte |
 | `lab.sh plan` s'arrêtait sans message | `read` renvoie 1 sans retour à la ligne final, `set -e` coupe le script | Une lecture par ligne |
 | Mot de passe ajouté mais fichier en `664` | `umask` ne vaut qu'à la création | `chmod 600` imposé à chaque passage |
