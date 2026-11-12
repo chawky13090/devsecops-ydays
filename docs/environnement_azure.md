@@ -304,8 +304,36 @@ par `lab-up` : il faut les redimensionner (ou recréer le lab) pour passer au pr
    test simple ne suffit pas.
 4. Modèle Splunk **complet** (tout l'inventaire, y compris Windows) : jamais lancé. Seul le modèle limité à
    `vm-molecule` a été exécuté (voir §7), sur Debian ; la partie Windows reste non testée.
-5. Splunk : un vrai Heavy Forwarder pour recevoir les logs. Le HF utilisé à l'essai (`10.104.1.250`) est fictif.
+5. **Splunk : adresse du vrai Heavy Forwarder (HF).** Recherche faite : elle n'est écrite nulle part dans le
+   projet (le playbook la construit à partir de deux variables saisies, `10.104.<octet3_hf>.<octet4_hf>:9997`,
+   et les seules valeurs présentes sont fictives, ex. `hf.molecule.test`), et Azure ne contient que les 4 VMs du
+   lab, dont aucune n'est un HF. Le HF utilisé à l'essai (`10.104.1.250`) est donc **fictif** : le UF installé sur
+   `vm-molecule` envoie vers une adresse qui ne répond pas. Pistes : (1) demander l'adresse à l'auteur du rôle ou
+   à l'administrateur Splunk, puis relancer le modèle « Splunk Universal Forwarder (test sur vm-molecule) » avec
+   les deux octets ; (2) déployer un HF dans le lab (VM de 4 Go ou plus, donc après le changement
+   d'abonnement) ; (3) un simple récepteur TCP sur le port 9997 pour tester le réseau seulement (nécessite une
+   règle de pare-feu, n'indexe rien).
 6. La partie Windows du rôle de Yohann n'est testée par aucun test automatique.
+7. Pistes secondaires : un cache des collections Ansible n'est pas utile (déjà persistées, `lint` ≈ 23 s) ;
+   `grype` met ≈ 115 s à chaque pipeline (mise à jour de sa base) ; un jeton GitHub pour Renovate supprimerait
+   l'avertissement « GitHub token is required » (sans effet pour l'instant).
+
+## 9 bis. État de l'environnement (12/11/2026, fin de séance)
+
+| Élément | Où | Accès | État |
+|---|---|---|---|
+| 4 VMs Debian 13 (profil `etudiant`, 5 vCPU sur 6) | Azure `denmarkeast` | `make ssh` (IP publique de `vm-ansible` dans `inventories/azure/hosts.yml`) | en marche |
+| Semaphore (projet `devsecops`, 12 modèles de tâches) | `vm-ansible` | `make tunnel-semaphore` puis `http://localhost:3000`, compte `admin` | en marche |
+| GitLab CE (projet `root/devsecops`) | `vm-k3s-ci` | `make tunnel` puis `https://localhost:8443`, compte `root` | en marche |
+| GitLab Runner + swap 2 Go | `vm-molecule` | (aucun) | en ligne |
+| Splunk UF 10.6.0.5 (HF fictif) | `vm-molecule` | (aucun) | installé, actif |
+| Renovate (planifié lundi 04:00 UTC) | pipeline GitLab | Merge Request !1 (`ansible-core` 2.22) ouverte, pipeline vert | à fusionner ou fermer |
+
+Dépôts : GitHub `origin` et GitLab `gitlab` sont synchronisés sur la même révision ; l'historique ne contient
+aucune mention d'outil d'assistance. Secrets : `.secrets/lab.secrets.yml` (ignoré par git, généré par
+`scripts/generate_secrets.sh`, copié sur `vm-ansible` par `make secrets`). Reprise de séance : `make lab-start`
+si les VMs ont été éteintes, puis `make lab-myip` si ton IP publique a changé. **Attention** : le pipeline
+planifié de Renovate (lundi 04:00 UTC) échoue si les VMs sont éteintes à ce moment.
 
 ## 10. Problèmes rencontrés
 
