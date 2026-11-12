@@ -28,14 +28,14 @@
     status_code: 204
   register: semaphore_config_login
   changed_when: false
-  no_log: "{{ semaphore_config_no_log }}"
+  no_log: true  # toujours masqué : contient le mot de passe admin
   tags: semaphore_config_project
 
 - name: Keep the session cookie
   ansible.builtin.set_fact:
     semaphore_config_headers:
       Cookie: "{{ semaphore_config_login.cookies_string }}"
-  no_log: "{{ semaphore_config_no_log }}"
+  no_log: true  # toujours masqué : cookie de session
   tags: semaphore_config_project
 
 # ---------------------------------------------------------------------------
@@ -122,7 +122,7 @@
           name: devsecops
           git_url: "{{ semaphore_config_repository_url }}"
           git_branch: "{{ semaphore_config_repository_branch }}"
-          ssh_key_id: "{{ semaphore_config_ids['keys/github-deploy'] }}"
+          ssh_key_id: "{{ semaphore_config_ids['keys/github-deploy'] | int }}"
 
     - name: Declare the inventory
       ansible.builtin.include_tasks: ensure.yml
@@ -134,8 +134,8 @@
           name: lab
           type: file
           inventory: "{{ semaphore_config_inventory_path }}"
-          repository_id: "{{ semaphore_config_ids['repositories/devsecops'] }}"
-          ssh_key_id: "{{ semaphore_config_ids['keys/lab-ssh'] }}"
+          repository_id: "{{ semaphore_config_ids['repositories/devsecops'] | int }}"
+          ssh_key_id: "{{ semaphore_config_ids['keys/lab-ssh'] | int }}"
 
 - name: Store the secret variables
   tags: semaphore_config_environment
@@ -169,9 +169,9 @@
           playbook: "{{ item.playbook }}"
           app: ansible
           type: ""
-          inventory_id: "{{ semaphore_config_ids['inventory/lab'] }}"
-          repository_id: "{{ semaphore_config_ids['repositories/devsecops'] }}"
-          environment_id: "{{ semaphore_config_ids['environment/lab-secrets'] }}"
+          inventory_id: "{{ semaphore_config_ids['inventory/lab'] | int }}"
+          repository_id: "{{ semaphore_config_ids['repositories/devsecops'] | int }}"
+          environment_id: "{{ semaphore_config_ids['environment/lab-secrets'] | int }}"
       loop: "{{ semaphore_config_templates }}"
       loop_control:
         label: "{{ item.name }}"
