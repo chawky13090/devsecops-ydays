@@ -159,6 +159,19 @@ Particularité : Podman retire par défaut `CAP_DAC_READ_SEARCH` aux conteneurs 
 redonne explicitement (`capabilities`), car le rôle en a besoin pour lire des logs `root:adm 0640`.
 Seul Debian 13 est testé en Podman ; Debian 12 et Ubuntu restent couverts par `default` (Docker).
 
+**Essai réel depuis Semaphore.** Le modèle « Splunk Universal Forwarder (test sur vm-molecule) » a été lancé
+avec des valeurs de test (admin `uf_admin`, mot de passe généré `splunk_uf_test_admin_pass` dans `.secrets/`,
+Heavy Forwarder fictif `10.104.1.250:9997` soit les octets `1` et `250`, index `lab_test`). Résultat : succès
+(`ok=16 changed=10 failed=0`), **uniquement sur `vm-molecule`** (vérifié : `vm-k3s-ci` et `vm-k3s-prod` sans
+Splunk), service actif, `outputs.conf` et `inputs.conf` conformes aux valeurs saisies, `splunkd` ≈ 166 Mo. Un
+second lancement donne `changed=0` (idempotent). Le HF étant fictif, rien n'est réellement envoyé.
+
+Pour **désinstaller** (le rôle n'a pas de retrait ; c'est ce qui a été fait après l'essai), sur la VM :
+`systemctl disable --now SplunkForwarder`, supprimer `/etc/systemd/system/SplunkForwarder.service`
+(`daemon-reload`), `apt-get purge splunkforwarder`, `rm -rf /opt/splunkforwarder`, supprimer le `.deb` de
+`/var/tmp`, puis `userdel splunkfwd` et `groupdel splunkfwd`. `vm-molecule` est revenue à son état initial
+(Runner GitLab actif, mémoire et disque identiques).
+
 ## 8. GitLab, Runner et pipeline
 
 **Principe : tout s'installe par du code (IaC).** Repartir de zéro = `make lab-up`, `make controller`,
@@ -175,7 +188,7 @@ idempotente (la relancer ne change rien si tout est déjà en place).
 | Semaphore (paquet, service, compte admin) | rôle `semaphore` |
 | Semaphore (projet, clés, dépôt, inventaire, secrets, modèles de tâches) | rôle `semaphore_config` |
 | Tailles des VMs et contrôle du quota | `providers/azure/lab.sh` (`LAB_PROFILE`) |
-| Mots de passe (root GitLab, admin Semaphore) | `scripts/generate_secrets.sh` (jamais commité) |
+| Mots de passe (root GitLab, admin Semaphore, essais Splunk) | `scripts/generate_secrets.sh` (jamais commité) |
 | Clé SSH et remote de ton poste | `scripts/setup_gitlab_remote.sh` |
 | Pipeline, scanners, Renovate | `.gitlab-ci.yml`, `scripts/ci_*.sh`, `.checkov.yaml`, `renovate.json5` |
 
@@ -285,10 +298,10 @@ par `lab-up` : il faut les redimensionner (ou recréer le lab) pour passer au pr
 3. Tests Molecule pour `gitlab_ce`, `gitlab_runner`, `gitlab_project`, `gitlab_renovate`, `semaphore` et
    `semaphore_config` : ils exigent un vrai GitLab, systemd complet ou un Semaphore en marche, un conteneur de
    test simple ne suffit pas.
-4. Modèles Splunk : le survey et la limite à `vm-molecule` sont déclarés et visibles dans Semaphore, mais le
-   rôle n'a jamais été lancé depuis Semaphore (il installerait le Splunk UF sur `vm-molecule`). Seul le
-   modèle de test du survey a été exécuté de bout en bout.
-5. La partie Windows du rôle de Yohann n'est testée par aucun test automatique.
+4. Modèle Splunk **complet** (tout l'inventaire, y compris Windows) : jamais lancé. Seul le modèle limité à
+   `vm-molecule` a été exécuté (voir §7), sur Debian ; la partie Windows reste non testée.
+5. Splunk : un vrai Heavy Forwarder pour recevoir les logs. Le HF utilisé à l'essai (`10.104.1.250`) est fictif.
+6. La partie Windows du rôle de Yohann n'est testée par aucun test automatique.
 
 ## 10. Problèmes rencontrés
 
