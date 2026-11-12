@@ -19,6 +19,7 @@
 
 - name: Log in to the Semaphore API
   ansible.builtin.uri:
+    # checkov:skip=CKV2_ANSIBLE_1: API de Semaphore sur 127.0.0.1 (service limité à localhost, accès par tunnel SSH)
     url: "{{ semaphore_config_api }}/api/auth/login"
     method: POST
     body_format: json

@@ -5,6 +5,7 @@
 # Sortie  : semaphore_config_ids["<chemin>/<nom>"] = identifiant.
 - name: "List existing {{ semaphore_config_path }}"
   ansible.builtin.uri:
+    # checkov:skip=CKV2_ANSIBLE_1: API de Semaphore sur 127.0.0.1 (service limité à localhost, accès par tunnel SSH)
     url: "{{ semaphore_config_api }}/api/project/{{ semaphore_config_project_id }}/{{ semaphore_config_path }}"
     headers: "{{ semaphore_config_headers }}"
     return_content: true
@@ -53,6 +54,7 @@
 
 - name: "Create the object in {{ semaphore_config_path }}"
   ansible.builtin.uri:
+    # checkov:skip=CKV2_ANSIBLE_1: API de Semaphore sur 127.0.0.1 (service limité à localhost, accès par tunnel SSH)
     url: "{{ semaphore_config_api }}/api/project/{{ semaphore_config_project_id }}/{{ semaphore_config_path }}"
     method: POST
     headers: "{{ semaphore_config_headers }}"
@@ -83,6 +85,7 @@
 
 - name: "Update the object in {{ semaphore_config_path }}"
   ansible.builtin.uri:
+    # checkov:skip=CKV2_ANSIBLE_1: API de Semaphore sur 127.0.0.1 (service limité à localhost, accès par tunnel SSH)
     url: "{{ semaphore_config_api }}/api/project/{{ semaphore_config_project_id }}/{{ semaphore_config_path }}/{{ semaphore_config_existing.id }}"
     method: PUT
     headers: "{{ semaphore_config_headers }}"
