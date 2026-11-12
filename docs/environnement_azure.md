@@ -346,6 +346,7 @@ planifié de Renovate (lundi 04:00 UTC) échoue si les VMs sont éteintes à ce 
 | Ansible : `unsupported locale setting` | Le client SSH envoie `LC_*=fr_FR.UTF-8`, absente de la VM | `base_debian` retire `AcceptEnv LC_*` de sshd |
 | Runner : enregistrement ignoré sans erreur | Le paquet crée un `config.toml` vide | Test sur la section `[[runners]]`, pas sur le fichier |
 | `generate_secrets.sh` s'arrêtait sans créer le fichier | `tr \| head` sous `pipefail` : SIGPIPE | Génération par `openssl rand \| tr \| cut` |
+| Pipeline rouge : `checkov` échoue (`CKV2_ANSIBLE_1`, 4 fois) depuis l'ajout de `semaphore_config` | L'API de Semaphore est appelée en HTTP sur `127.0.0.1` | Règle justifiée par un commentaire `# checkov:skip=` sur les 4 tâches (service limité à localhost, accès par tunnel SSH). **À retenir : relancer Checkov en local après chaque nouveau rôle** |
 | API Semaphore : `400` en créant un modèle avec `arguments: ""` | L'API refuse une chaîne vide | Envoyer `null` (ou omettre le champ) |
 | Lancement d'une tâche : « survey variable ... is a secret and must be passed in the secret field » | Un champ `secret` ne passe pas par `environment` | Le passer dans le champ `secret` de la tâche |
 | Survey : mise à jour à chaque passage du rôle | L'API omet `required` quand il vaut `false` | N'écrire que `required: true` ; comparaison tolérante aux valeurs vides |
