@@ -24,8 +24,8 @@ Ce document décrit l'environnement de déploiement du projet, tel que montré s
 
 | VM | Rôle dans le projet | Taille Azure | vCPU / RAM |
 |---|---|---|---|
-| `vm-ansible` | **Poste de pilotage** : Ansible, Semaphore, point d'entrée SSH | `Standard_B2als_v2` | 2 / 4 Go |
-| `vm-molecule` | Tests des rôles (Molecule + Podman rootless) | `Standard_B1ms` | 1 / 2 Go |
+| `vm-ansible` | **Poste de pilotage** : Ansible, point d'entrée SSH (rebond) | `Standard_B1ms` | 1 / 2 Go |
+| `vm-molecule` | Tests des rôles (Molecule + Podman rootless) et **GitLab Runner** | `Standard_B1ms` | 1 / 2 Go |
 | `vm-k3s-ci` | K3s de la CI/CD (GitLab CE, Runner, OpenBao, DefectDojo) | `Standard_B2als_v2` | 2 / 4 Go |
 | `vm-k3s-prod` | K3s de déploiement test/prod | `Standard_B1ms` | 1 / 2 Go |
 
@@ -50,6 +50,7 @@ Tout est fermé par défaut. Un seul pare-feu (NSG `nsg-lab`) est attaché au so
 | 200 | SSH Ansible | `vm-ansible` → les 3 autres VMs | 22 |
 | 210 | API Kubernetes | `vm-ansible`, `vm-k3s-ci` → les 2 K3s | 6443 |
 | 220 | Web interne | `vm-ansible`, K3s → K3s | 80, 443 |
+| 230 | Runner → GitLab | `vm-molecule` → `vm-k3s-ci` | 443 |
 | 4000 | **Tout le reste interdit** | réseau → réseau | tous |
 
 Ce qui protège l'environnement :
@@ -89,6 +90,8 @@ rôle de Yohann (voir `README.md` à la racine).
 | `podman_molecule` | `vm-molecule` | Podman rootless, plages subuid/subgid, Molecule dans un venv |
 | `k3s` | `vm-k3s-ci`, `vm-k3s-prod` | Binaire K3s vérifié, config, unité systemd, contrôle « nœud Ready » |
 | `ansible_controller` | `vm-ansible` | Venv Ansible, clés SSH dédiées, clone du dépôt |
+| `gitlab_ce` | `vm-k3s-ci` (groupe `gitlab`) | GitLab CE (paquet Omnibus), swap 4 Go, HTTPS avec certificat auto-signé |
+| `gitlab_runner` | `vm-molecule` (groupe `runner`) | GitLab Runner (shell executor), confiance au certificat de GitLab, Podman rootless |
 | `splunk_universalforwarder` | (exemple de Yohann) | Installe le Splunk UF sur Debian/Ubuntu/Windows. Testé par Molecule |
 
 | Playbook | Hôtes | Rôle appelé |
@@ -97,6 +100,8 @@ rôle de Yohann (voir `README.md` à la racine).
 | `podman_molecule_deploy_playbook.yml` | `molecule` | `podman_molecule` |
 | `k3s_deploy_playbook.yml` | `k3s` | `k3s` |
 | `site_playbook.yml` | tout | enchaîne les 3 ci-dessus, dans l'ordre |
+| `gitlab_ce_deploy_playbook.yml` | `gitlab` | `gitlab_ce` |
+| `gitlab_runner_deploy_playbook.yml` | `gitlab`, puis `runner` | crée le Runner dans GitLab, puis `gitlab_runner` |
 | `splunk_universalforwarder_deploy_playbook.yml` | `all` | `splunk_universalforwarder` |
 
 Chaque rôle suit les conventions du projet : contrôle des variables, contrôle de l'OS, un bloc par
@@ -142,16 +147,57 @@ Particularité : Podman retire par défaut `CAP_DAC_READ_SEARCH` aux conteneurs 
 redonne explicitement (`capabilities`), car le rôle en a besoin pour lire des logs `root:adm 0640`.
 Seul Debian 13 est testé en Podman ; Debian 12 et Ubuntu restent couverts par `default` (Docker).
 
-## 8. Ce qui reste à faire (hors périmètre de cette étape)
+## 8. GitLab, Runner et pipeline
+
+**Déploiement** (depuis `vm-ansible`, `LC_ALL` n'est plus nécessaire) :
+
+```bash
+ansible-playbook -i inventories/lab/hosts.yml playbooks/gitlab_ce_deploy_playbook.yml -e @.secrets/lab.secrets.yml
+ansible-playbook -i inventories/lab/hosts.yml playbooks/gitlab_runner_deploy_playbook.yml -e @.secrets/lab.secrets.yml
+```
+
+Le mot de passe `root` de GitLab (`gitlab_root_pass`) est dans `.secrets/lab.secrets.yml` (ignoré par git,
+à copier à la main sur `vm-ansible`). Le playbook du Runner crée d'abord le Runner d'instance dans GitLab
+(`gitlab-rails runner`, sans recréer un Runner de même nom), puis l'installe et l'enregistre sur `vm-molecule`.
+GitLab n'a pas d'IP publique : pour l'interface web, `make tunnel` puis `https://localhost:8443`.
+
+**Deux dépôts** : GitHub (`origin`) et GitLab (`gitlab`, projet `root/devsecops`).
+
+```bash
+git push origin main     # GitHub
+git push gitlab main     # GitLab : lance le pipeline
+```
+
+Le remote `gitlab` passe en SSH par `vm-ansible` (`scripts/gitlab_ssh.sh`, branché par `core.sshCommand`
+dans la config locale du dépôt). Il demande une clé dédiée `~/.ssh/id_gitlab_lab`, à déclarer sur le compte
+GitLab. `main` est protégée : pas de force-push.
+
+**Pipeline** (`.gitlab-ci.yml`, exécuté par le Runner de `vm-molecule`) :
+
+| Étape | Job | Rôle |
+|---|---|---|
+| `lint` | `lint` | yamllint + ansible-lint |
+| `security` | `gitleaks` | secrets dans tout l'historique git |
+| `security` | `opengrep` | analyse statique (règles communautaires) |
+| `security` | `checkov` | conformité Ansible / GitLab CI (`.checkov.yaml`) |
+| `security` | `sbom_vulnerabilities` | SBOM (Syft) puis vulnérabilités (Grype, bloque dès `high`) |
+| `test` | `molecule_uf` | test Molecule Podman du rôle Splunk UF |
+
+Les scanners sont installés dans `$HOME/ci-tools` du Runner (versions épinglées, SHA-256 vérifié, voir
+`scripts/ci_install_scanners.sh`). Règle Checkov ignorée : `CKV2_ANSIBLE_3` (« rescue obligatoire »), règle de
+style sans intérêt ici ; la raison est écrite dans `.checkov.yaml`.
+
+## 9. Ce qui reste à faire
 
 Le schéma du projet prévoit aussi ces outils, pas encore déployés :
 
-1. GitLab CE + Runner, OpenBao, DefectDojo, Renovate sur `vm-k3s-ci`.
-2. Semaphore sur `vm-ansible`.
-3. Pipeline GitLab CI : yamllint/ansible-lint, Gitleaks, Opengrep, Checkov, Molecule, Grype/Syft, ZAP.
-4. La partie Windows du rôle de Yohann n'est testée par aucun test automatique.
+1. OpenBao, DefectDojo, Renovate sur `vm-k3s-ci`.
+2. Semaphore (il n'est plus sur `vm-ansible` : 1 vCPU / 2 Go ne suffisent plus).
+3. ZAP (test dynamique) : il faut d'abord une application web à scanner.
+4. Pas de test Molecule pour `gitlab_ce` ni `gitlab_runner`.
+5. La partie Windows du rôle de Yohann n'est testée par aucun test automatique.
 
-## 9. Problèmes rencontrés
+## 10. Problèmes rencontrés
 
 | Symptôme | Cause | Solution |
 |---|---|---|
@@ -159,3 +205,7 @@ Le schéma du projet prévoit aussi ces outils, pas encore déployés :
 | Séries B bloquées en spaincentral | Restriction de l'abonnement étudiant | Idem |
 | `auto-shutdown` refusé en denmarkeast | Service indisponible dans la région | `make lab-stop` à la main |
 | SSH refusé après un changement de réseau | IP publique changée | `make lab-myip` |
+| Ansible : `unsupported locale setting` | Le client SSH envoie `LC_*=fr_FR.UTF-8`, absente de la VM | `base_debian` retire `AcceptEnv LC_*` de sshd |
+| Runner : enregistrement ignoré sans erreur | Le paquet crée un `config.toml` vide | Test sur la section `[[runners]]`, pas sur le fichier |
+| Pipeline : `/ci-venv` introuvable | `$HOME` dans `variables:` est résolu à vide par GitLab | Défini dans le script (`scripts/ci_env.sh`) |
+| Push GitLab : « not allowed to force push » | `main` est protégée | Autoriser temporairement le force-push, puis rétablir |
