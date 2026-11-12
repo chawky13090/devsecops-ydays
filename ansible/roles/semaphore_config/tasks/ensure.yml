@@ -35,6 +35,10 @@
       {%- if semaphore_config_survey is defined -%}
       {%- set _ = out.update({'survey_vars': semaphore_config_survey}) -%}
       {%- endif -%}
+      {#- Arguments de ligne de commande d'ansible-playbook : l'API veut une CHAINE JSON, ou null (jamais "") -#}
+      {%- if semaphore_config_arguments is defined -%}
+      {%- set _ = out.update({'arguments': (semaphore_config_arguments | to_json) if semaphore_config_arguments | length > 0 else none}) -%}
+      {%- endif -%}
       {{ out | to_json }}
   no_log: "{{ semaphore_config_no_log }}"
 
