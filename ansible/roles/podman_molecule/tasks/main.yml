@@ -1,0 +1,67 @@
+---
+- name: Check mandatory variables are provided
+  ansible.builtin.assert:
+    that:
+      - podman_molecule_requirements_src is defined and podman_molecule_requirements_src | length > 0
+    fail_msg: "Missing variable podman_molecule_requirements_src (path of the Molecule requirements.txt)."
+  tags: molecule_var_check
+
+- name: Install Podman and Molecule on Debian
+  become: true
+  block:
+    - name: Install Podman and Python
+      ansible.builtin.apt:
+        name: "{{ podman_molecule_packages }}"
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+      tags: podman_package
+
+    # Podman rootless : chaque utilisateur a une plage d'UID dédiée pour ses conteneurs
+    - name: Check the subuid range of the Molecule user
+      ansible.builtin.command: "grep -q '^{{ podman_molecule_user }}:' /etc/subuid"
+      register: podman_molecule_subuid
+      changed_when: false
+      failed_when: false
+      tags: podman_package
+
+    - name: Give subuid and subgid ranges to the Molecule user
+      ansible.builtin.command: "usermod --add-subuids 100000-165535 --add-subgids 100000-165535 {{ podman_molecule_user }}"
+      when: podman_molecule_subuid.rc != 0
+      changed_when: true
+      tags: podman_package
+  tags: podman_install
+
+- name: Install Molecule in a virtual environment
+  block:
+    - name: Copy the Molecule requirements
+      ansible.builtin.copy:
+        src: "{{ podman_molecule_requirements_src }}"
+        dest: "/home/{{ podman_molecule_user }}/requirements-molecule.txt"
+        mode: "0644"
+      register: podman_molecule_requirements
+      tags: molecule_package
+
+    - name: Install the Molecule tools in the virtual environment
+      ansible.builtin.pip:
+        requirements: "/home/{{ podman_molecule_user }}/requirements-molecule.txt"
+        virtualenv: "{{ podman_molecule_venv }}"
+        virtualenv_command: "python3 -m venv"
+      tags: molecule_package
+  tags: molecule_install
+
+- name: Check Podman runs rootless
+  block:
+    - name: Run a test container
+      ansible.builtin.command: podman run --rm docker.io/library/debian:13 true
+      changed_when: false
+      tags: podman_status_check
+
+    - name: Check Molecule is installed
+      ansible.builtin.command: "{{ podman_molecule_venv }}/bin/molecule --version"
+      # Molecule lance ansible-config : le dossier bin du venv doit être dans le PATH
+      environment:
+        PATH: "{{ podman_molecule_venv }}/bin:{{ ansible_env.PATH }}"
+      changed_when: false
+      tags: molecule_status_check
+  tags: podman_status_check

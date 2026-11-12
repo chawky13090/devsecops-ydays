@@ -1,3 +1,10 @@
+# Projet DevSecOps (Y Days)
+
+- **Environnement Azure, réseau, sécurité, coûts, commandes** : voir [docs/environnement_azure.md](docs/environnement_azure.md).
+- **Méthodologie des playbooks et rôles** : la suite de ce document.
+
+---
+
 # Méthodologie de construction des playbooks et rôles
 
 Ce document explique comment un playbook et son rôle sont construits : ce que contient chaque fichier, comment les fichiers interagissent entre eux et avec Semaphore, et quelles conventions de nommage suivre.

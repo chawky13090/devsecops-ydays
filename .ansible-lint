@@ -1,0 +1,14 @@
+---
+profile: production
+exclude_paths:
+  - .github/
+  - .venv/
+  - .ansible/
+  - .secrets/
+skip_list:
+  # Project conventions (see docs/methodologie.md), chosen on purpose:
+  # variables use the product prefix (splunk_uf_, splunk_enterprise_), not the role name
+  - var-naming[no-role-prefix]
+  # a block is written "name, become, block, when, tags": the OS condition and the
+  # stage tag sit at the end of the block, like in the official procedure
+  - key-order[task]

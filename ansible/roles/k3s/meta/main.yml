@@ -1,0 +1,17 @@
+---
+galaxy_info:
+  role_name: k3s
+  namespace: ydays
+  author: Équipe DevSecOps
+  description: Install a single-node K3s server (Kubernetes) on Debian 13
+  license: MIT
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - k3s
+    - kubernetes
+
+dependencies: []

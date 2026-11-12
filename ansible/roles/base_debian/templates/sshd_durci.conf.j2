@@ -1,0 +1,10 @@
+#
+# {{ ansible_managed }}
+# Durcissement SSH : clé uniquement, pas de connexion root
+#
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+PubkeyAuthentication yes
+MaxAuthTries 3
+X11Forwarding no

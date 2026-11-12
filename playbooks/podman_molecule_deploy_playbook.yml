@@ -1,0 +1,10 @@
+---
+- name: Install Podman rootless and Molecule (test VM)
+  hosts: molecule
+  remote_user: ansible-user
+  become: false
+  vars:
+    # Outils de test du projet, copiés sur la VM
+    podman_molecule_requirements_src: "{{ playbook_dir }}/../requirements-molecule.txt"
+  roles:
+    - podman_molecule

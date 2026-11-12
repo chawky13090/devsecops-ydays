@@ -1,0 +1,8 @@
+---
+# Ordre de déploiement de tout l'environnement : socle, outils de test, clusters
+- name: Base
+  ansible.builtin.import_playbook: base_debian_deploy_playbook.yml
+- name: Test tools
+  ansible.builtin.import_playbook: podman_molecule_deploy_playbook.yml
+- name: Clusters
+  ansible.builtin.import_playbook: k3s_deploy_playbook.yml

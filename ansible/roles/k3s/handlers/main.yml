@@ -1,0 +1,7 @@
+---
+- name: Restart K3s on Linux
+  ansible.builtin.systemd_service:
+    name: "{{ k3s_service }}"
+    state: restarted
+    daemon_reload: true
+  become: true

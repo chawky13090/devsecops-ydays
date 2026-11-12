@@ -1,0 +1,8 @@
+---
+# Valeurs techniques : paquets de base installés sur toutes les VMs
+base_debian_packages:
+  - ca-certificates
+  - curl
+  - git
+  - vim-tiny
+  - unattended-upgrades

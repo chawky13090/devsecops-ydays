@@ -1,0 +1,17 @@
+---
+galaxy_info:
+  role_name: podman_molecule
+  namespace: ydays
+  author: Équipe DevSecOps
+  description: Podman rootless et Molecule pour tester les rôles dans des conteneurs isolés
+  license: MIT
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - podman
+    - molecule
+
+dependencies: []

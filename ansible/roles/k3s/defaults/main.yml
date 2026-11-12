@@ -1,0 +1,9 @@
+---
+# Valeurs techniques : version de K3s (mettre à jour la version et le checksum ensemble)
+# Checksums : https://github.com/k3s-io/k3s/releases/download/<version>/sha256sum-amd64.txt
+k3s_version: "v1.34.1+k3s1"
+k3s_url: "https://github.com/k3s-io/k3s/releases/download/{{ k3s_version | replace('+', '%2B') }}"
+k3s_checksum_url: "{{ k3s_url }}/sha256sum-amd64.txt"
+k3s_binary_path: /usr/local/bin/k3s
+k3s_config_dir: /etc/rancher/k3s
+k3s_service: k3s

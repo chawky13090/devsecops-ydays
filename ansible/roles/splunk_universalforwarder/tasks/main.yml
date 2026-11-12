@@ -258,7 +258,7 @@
     - name: Check UF is running
       ansible.builtin.command: "{{ splunk_uf_linux_home }}/bin/splunk status --no-prompt"
       become: true
-      become_user: root
+      become_user: "{{ splunk_uf_user }}"
       register: splunk_uf_status
       changed_when: false
       until: splunk_uf_status.rc == 0

@@ -1,0 +1,107 @@
+---
+- name: Check mandatory variables are provided
+  ansible.builtin.assert:
+    that:
+      # Choix de fonctionnement, sans valeur par défaut : chiffrement des Secrets Kubernetes
+      - k3s_secrets_encryption is defined and k3s_secrets_encryption | string | lower in ["true", "false"]
+    fail_msg: "Missing or invalid variables (playbook), see the failed assertion above."
+  tags: k3s_var_check
+
+- name: Check the OS is supported (Debian 13 x86_64 with systemd)
+  ansible.builtin.assert:
+    that:
+      - ansible_distribution == "Debian"
+      - ansible_architecture == "x86_64"
+      - ansible_service_mgr == "systemd"
+    fail_msg: "Unsupported OS: {{ ansible_distribution }} {{ ansible_architecture }} ({{ ansible_service_mgr }})."
+  tags: os_check
+
+# ---------------------------------------------------------------------------
+# https://docs.k3s.io/installation
+# On installe le binaire nous-mêmes (checksum vérifié) au lieu de "curl | sh"
+# ---------------------------------------------------------------------------
+
+- name: Install K3s on Debian
+  become: true
+  block:
+    - name: Get the official SHA256 checksums
+      ansible.builtin.uri:
+        url: "{{ k3s_checksum_url }}"
+        return_content: true
+      register: k3s_checksums
+      changed_when: false
+      tags: k3s_download
+
+    - name: Download the K3s binary
+      ansible.builtin.get_url:
+        url: "{{ k3s_url }}/k3s"
+        dest: "{{ k3s_binary_path }}"
+        checksum: "sha256:{{ (k3s_checksums.content | regex_search('([0-9a-f]{64})\\s+k3s\\s*$', '\\1', multiline=True))[0] }}"
+        owner: root
+        group: root
+        mode: "0755"
+      notify: Restart K3s on Linux
+      tags: k3s_download
+  tags: k3s_install
+
+- name: Configure K3s on Debian
+  become: true
+  block:
+    - name: Create the K3s config directory
+      ansible.builtin.file:
+        path: "{{ k3s_config_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      tags: k3s_conf
+
+    - name: Set the K3s config
+      ansible.builtin.template:
+        src: config.yaml.j2
+        dest: "{{ k3s_config_dir }}/config.yaml"
+        owner: root
+        group: root
+        mode: "0600"
+      notify: Restart K3s on Linux
+      tags: k3s_conf
+  tags: k3s_config
+
+- name: Start K3s on Debian
+  become: true
+  block:
+    - name: Upload the K3s systemd unit
+      ansible.builtin.template:
+        src: k3s.service.j2
+        dest: "/etc/systemd/system/{{ k3s_service }}.service"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart K3s on Linux
+      tags: systemd_conf
+
+    - name: Start the K3s service
+      ansible.builtin.systemd_service:
+        name: "{{ k3s_service }}"
+        state: started
+        enabled: true
+        daemon_reload: true
+      tags: k3s_service
+  tags: k3s_start
+
+- name: Apply pending K3s restarts before checking the status
+  ansible.builtin.meta: flush_handlers
+  tags: k3s_status_check
+
+- name: Check K3s status
+  become: true
+  block:
+    # Le service systemd dit « démarré » avant que le nœud soit prêt : on interroge Kubernetes
+    - name: Check the node is Ready
+      ansible.builtin.command: "{{ k3s_binary_path }} kubectl get nodes --no-headers"
+      register: k3s_nodes
+      changed_when: false
+      until: k3s_nodes.rc == 0 and ' Ready' in k3s_nodes.stdout
+      retries: 18
+      delay: 10
+  tags: k3s_status_check

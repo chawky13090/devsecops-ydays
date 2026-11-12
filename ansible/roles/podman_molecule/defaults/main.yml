@@ -1,0 +1,9 @@
+---
+# Valeurs techniques : outils de test installés sur vm-molecule
+podman_molecule_packages:
+  - podman
+  - python3-venv
+  - python3-pip
+  - git
+podman_molecule_user: "ansible-user"
+podman_molecule_venv: "/home/ansible-user/.venv-molecule"

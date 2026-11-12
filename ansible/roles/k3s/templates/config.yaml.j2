@@ -1,0 +1,14 @@
+#
+# {{ ansible_managed }}
+#
+# Seul le réseau privé voit l'API ; pas de Traefik ni de ServiceLB :
+# l'accès web passe par un tunnel SSH, ce qui économise de la mémoire.
+write-kubeconfig-mode: "0640"
+tls-san:
+  - "{{ ansible_default_ipv4.address }}"
+disable:
+  - traefik
+  - servicelb
+{% if k3s_secrets_encryption | bool %}
+secrets-encryption: true
+{% endif %}

@@ -1,0 +1,10 @@
+---
+- name: Install K3s (CI/CD and test/prod clusters)
+  hosts: k3s
+  remote_user: ansible-user
+  become: false
+  vars:
+    # Les Secrets Kubernetes sont chiffrés dans la base du cluster (sécurité)
+    k3s_secrets_encryption: true
+  roles:
+    - k3s

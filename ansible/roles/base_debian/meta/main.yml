@@ -1,0 +1,17 @@
+---
+galaxy_info:
+  role_name: base_debian
+  namespace: ydays
+  author: Équipe DevSecOps
+  description: Socle commun des VMs Debian 13 (paquets, SSH durci, mises à jour de sécurité automatiques)
+  license: MIT
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - base
+    - hardening
+
+dependencies: []

@@ -1,0 +1,6 @@
+---
+- name: Restart sshd on Linux
+  ansible.builtin.systemd_service:
+    name: ssh
+    state: restarted
+  become: true

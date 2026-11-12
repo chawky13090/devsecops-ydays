@@ -1,0 +1,7 @@
+---
+- name: Prepare the Debian 13 base (all VMs)
+  hosts: all
+  remote_user: ansible-user
+  become: false
+  roles:
+    - base_debian
