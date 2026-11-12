@@ -32,6 +32,9 @@
       {%- for k, v in semaphore_config_body.items() -%}
       {%- set _ = out.update({k: (v | int if k.endswith('_id') else v)}) -%}
       {%- endfor -%}
+      {%- if semaphore_config_survey is defined -%}
+      {%- set _ = out.update({'survey_vars': semaphore_config_survey}) -%}
+      {%- endif -%}
       {{ out | to_json }}
   no_log: "{{ semaphore_config_no_log }}"
 
@@ -58,13 +61,20 @@
   changed_when: true
   no_log: "{{ semaphore_config_no_log }}"
 
-# Les clés comparées sont celles que l'API renvoie en lecture (jamais les secrets)
+# Les clés comparées sont celles que l'API renvoie en lecture (jamais les secrets).
+# Une valeur vide ou absente (None, [], "") compte pour identique : l'API omet les champs vides ou à false.
 - name: "Detect a difference on the object in {{ semaphore_config_path }}"
   ansible.builtin.set_fact:
     semaphore_config_differs: >-
-      {{ semaphore_config_update | bool and semaphore_config_existing | length > 0 and
-         (semaphore_config_compare | map('extract', semaphore_config_existing) | list) !=
-         (semaphore_config_compare | map('extract', semaphore_config_payload) | list) }}
+      {%- set ns = namespace(differs=false) -%}
+      {%- if semaphore_config_update | bool and semaphore_config_existing | length > 0 -%}
+      {%- for k in semaphore_config_compare -%}
+      {%- if (semaphore_config_existing.get(k) or none) != (semaphore_config_payload.get(k) or none) -%}
+      {%- set ns.differs = true -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- endif -%}
+      {{ ns.differs }}
   no_log: "{{ semaphore_config_no_log }}"
 
 - name: "Update the object in {{ semaphore_config_path }}"

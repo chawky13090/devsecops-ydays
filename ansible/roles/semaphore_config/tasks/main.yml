@@ -163,7 +163,9 @@
       vars:
         semaphore_config_path: templates
         semaphore_config_update: true
-        semaphore_config_compare: [playbook, inventory_id, repository_id, environment_id]
+        semaphore_config_compare: [playbook, inventory_id, repository_id, environment_id, survey_vars]
+        # Le survey est passé à part : dans un dictionnaire, Ansible le transformerait en chaîne
+        semaphore_config_survey: "{{ item.survey_vars | default([]) }}"
         semaphore_config_body:
           name: "{{ item.name }}"
           playbook: "{{ item.playbook }}"

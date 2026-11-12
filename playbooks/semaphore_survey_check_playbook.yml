@@ -1,0 +1,23 @@
+---
+# Test de l'intégration Semaphore : vérifie que les champs du survey (texte, entier, secret, liste) arrivent bien
+# au playbook comme variables. N'a AUCUN effet : il ne modifie aucune machine. Lancé depuis le modèle
+# « Test du survey (sans effet) » de Semaphore, qui demande les quatre valeurs.
+- name: Check that the Semaphore survey values reach the playbook
+  hosts: controleur
+  remote_user: ansible-user
+  become: false
+  gather_facts: false
+  tasks:
+    - name: Check the survey values are present and well typed
+      ansible.builtin.assert:
+        that:
+          - survey_text is defined and survey_text | length > 0
+          - survey_number is defined and survey_number | int > 0
+          - survey_secret is defined and survey_secret | length > 0
+          - survey_choice is defined and survey_choice in ['un', 'deux']
+        fail_msg: "A survey value is missing or invalid: check the template survey in Semaphore."
+
+    # Le secret n'est jamais affiché, seulement sa longueur
+    - name: Show what was received
+      ansible.builtin.debug:
+        msg: "text={{ survey_text }} number={{ survey_number | int }} choice={{ survey_choice }} secret=({{ survey_secret | length }} characters)"

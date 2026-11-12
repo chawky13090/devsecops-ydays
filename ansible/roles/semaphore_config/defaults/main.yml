@@ -21,7 +21,10 @@ semaphore_config_inventory_path: inventories/lab/hosts.yml
 # (il le recrée avec les valeurs actuelles et repointe les modèles de tâches).
 semaphore_config_secrets: {}
 
-# Un modèle de tâche par playbook, lancé depuis l'interface web : {name, playbook}
+# Un modèle de tâche par playbook, lancé depuis l'interface web : {name, playbook, survey_vars (facultatif)}.
+# survey_vars : formulaire demandé au lancement, les valeurs arrivent au playbook comme variables.
+# Chaque champ : {name, title, description, type (string|int|secret|enum), required: true, values (enum)}.
+# N'écrire "required" que pour true : l'API omet le champ quand il vaut false, ce qui ferait croire à une dérive.
 semaphore_config_templates:
   - { name: "Tout le lab (site)", playbook: playbooks/site_playbook.yml }
   - { name: "Socle Debian", playbook: playbooks/base_debian_deploy_playbook.yml }
@@ -32,7 +35,30 @@ semaphore_config_templates:
   - { name: "Projet GitLab", playbook: playbooks/gitlab_project_deploy_playbook.yml }
   - { name: "GitLab Runner", playbook: playbooks/gitlab_runner_deploy_playbook.yml }
   - { name: "Renovate", playbook: playbooks/gitlab_renovate_deploy_playbook.yml }
-  - { name: "Splunk Universal Forwarder", playbook: playbooks/splunk_universalforwarder_deploy_playbook.yml }
+  # Variables que ce playbook attend de Semaphore (voir son en-tête) : compte admin du UF et Heavy Forwarder cible
+  - name: "Splunk Universal Forwarder"
+    playbook: playbooks/splunk_universalforwarder_deploy_playbook.yml
+    survey_vars:
+      - { name: splunk_uf_admin_user, title: "Compte admin du UF", description: "Nom du compte administrateur Splunk", type: string, required: true }
+      - { name: splunk_uf_admin_pass, title: "Mot de passe admin du UF", description: "Mot de passe du compte administrateur", type: secret, required: true }
+      - { name: octet3_hf, title: "Heavy Forwarder : 3e octet", description: "10.104.X.y : le X de l'adresse du HF", type: int, required: true }
+      - { name: octet4_hf, title: "Heavy Forwarder : 4e octet", description: "10.104.x.Y : le Y de l'adresse du HF", type: int, required: true }
+      - { name: index, title: "Index Splunk", description: "Index qui reçoit les logs", type: string, required: true }
+  # Test de l'intégration : vérifie que les 4 types de champs arrivent au playbook, sans modifier aucune machine
+  - name: "Test du survey (sans effet)"
+    playbook: playbooks/semaphore_survey_check_playbook.yml
+    survey_vars:
+      - { name: survey_text, title: "Texte", description: "Un texte quelconque", type: string, required: true }
+      - { name: survey_number, title: "Nombre", description: "Un entier positif", type: int, required: true }
+      - { name: survey_secret, title: "Secret", description: "Jamais affiché", type: secret, required: true }
+      - name: survey_choice
+        title: "Choix"
+        description: "Une des deux valeurs"
+        type: enum
+        required: true
+        values:
+          - { name: "Un", value: "un" }
+          - { name: "Deux", value: "deux" }
 
 # Masque les requêtes d'API dans les journaux (elles contiennent des clés privées et des secrets).
 # À passer à false uniquement pour diagnostiquer une erreur, puis à remettre.
