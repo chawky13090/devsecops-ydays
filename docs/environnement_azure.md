@@ -24,12 +24,12 @@ Ce document décrit l'environnement de déploiement du projet, tel que montré s
 
 | VM | Rôle dans le projet | Taille Azure | vCPU / RAM |
 |---|---|---|---|
-| `vm-ansible` | Contrôleur Ansible, Semaphore, point d'entrée SSH | `Standard_B1s` | 1 / 1 Go |
+| `vm-ansible` | **Poste de pilotage** : Ansible, Semaphore, point d'entrée SSH | `Standard_B2als_v2` | 2 / 4 Go |
 | `vm-molecule` | Tests des rôles (Molecule + Podman rootless) | `Standard_B1ms` | 1 / 2 Go |
 | `vm-k3s-ci` | K3s de la CI/CD (GitLab CE, Runner, OpenBao, DefectDojo) | `Standard_B2als_v2` | 2 / 4 Go |
 | `vm-k3s-prod` | K3s de déploiement test/prod | `Standard_B1ms` | 1 / 2 Go |
 
-Total : 5 vCPU, sous le quota étudiant de 6 vCPU. Région : `denmarkeast`.
+Total : 6 vCPU, soit exactement le quota étudiant (aucune marge). Région : `denmarkeast`.
 
 Pourquoi ces choix :
 
@@ -67,7 +67,18 @@ Ce qui protège l'environnement :
 Limite connue : si ton IP publique change (box, autre réseau), SSH est refusé.
 Relance `make lab-myip` pour autoriser la nouvelle.
 
-## 3. Organisation des rôles
+## 3. Poste de pilotage
+
+Tous les déploiements Ansible se lancent **depuis `vm-ansible`**, pas depuis ton poste.
+
+- Ton poste ne sert qu'à créer/éteindre les VMs (`az`) et à te connecter en SSH.
+- `make controller` (une seule fois) installe Ansible sur `vm-ansible`, y génère **deux clés
+  SSH distinctes** dont les clés privées ne la quittent jamais : `id_github` (clé de déploiement
+  GitHub en lecture seule) et `id_lab` (accès aux 3 autres VMs). Il clone ensuite le dépôt.
+- Les clés d'hôte de GitHub viennent de `api.github.com/meta`, pas d'une première connexion.
+- L'inventaire du poste de pilotage est `inventories/lab/hosts.yml` (IP privées, sans secret).
+
+## 4. Organisation des rôles
 
 Un rôle = un sujet. Un playbook = une machine ou un groupe de machines. Même méthode que le
 rôle de Yohann (voir `README.md` à la racine).
@@ -77,6 +88,7 @@ rôle de Yohann (voir `README.md` à la racine).
 | `base_debian` | **toutes** les VMs | Paquets de base, SSH durci, mises à jour automatiques |
 | `podman_molecule` | `vm-molecule` | Podman rootless, plages subuid/subgid, Molecule dans un venv |
 | `k3s` | `vm-k3s-ci`, `vm-k3s-prod` | Binaire K3s vérifié, config, unité systemd, contrôle « nœud Ready » |
+| `ansible_controller` | `vm-ansible` | Venv Ansible, clés SSH dédiées, clone du dépôt |
 | `splunk_universalforwarder` | (exemple de Yohann) | Installe le Splunk UF sur Debian/Ubuntu/Windows. Testé par Molecule |
 
 | Playbook | Hôtes | Rôle appelé |
@@ -91,14 +103,16 @@ Chaque rôle suit les conventions du projet : contrôle des variables, contrôle
 étape (install / config / start), contrôle final qui interroge l'outil lui-même, tags à deux
 niveaux, aucune valeur par défaut pour un choix de fonctionnement (ex. `k3s_secrets_encryption`).
 
-## 4. Utilisation
+## 5. Utilisation
 
 Prérequis : `az login` fait, `gh` connecté, Python 3.
 
 ```bash
-make venv          # installe Ansible, Molecule, linters dans .venv
+make venv          # (ton poste, une fois) installe Ansible dans .venv
 make lab-up        # crée le réseau, le pare-feu et les 4 VMs + l'inventaire
-make deploy        # déploie socle, Podman/Molecule, K3s (idempotent)
+make controller    # (une fois) prépare vm-ansible : clés, Ansible, clone du dépôt
+make ssh           # te connecte à vm-ansible : le poste de pilotage
+make deploy        # SUR vm-ansible : socle, Podman/Molecule, K3s (idempotent)
 make lint          # yamllint + ansible-lint
 make lab-status    # état des VMs
 make lab-stop      # désalloue les VMs en fin de séance (stoppe le calcul)
@@ -112,16 +126,15 @@ Vérifier K3s à la main :
 .venv/bin/ansible k3s -b -m command -a "/usr/local/bin/k3s kubectl get nodes"
 ```
 
-## 5. Coûts
+## 6. Coûts
 
-Tarif indicatif d'une VM allumée (pay-as-you-go, ordre de grandeur) : B1s ≈ 0,01 $/h,
-B1ms ≈ 0,02 $/h, B2als_v2 ≈ 0,08 $/h. L'ensemble allumé coûte environ **0,13 $/h**
-(≈ 3 $ pour 24 h). Éteinte (`make lab-stop`), il ne reste que les 4 disques et l'IP publique.
+Tarif indicatif d'une VM allumée (pay-as-you-go, ordre de grandeur) : B1ms ≈ 0,02 $/h,
+B2als_v2 ≈ 0,08 $/h. L'ensemble allumé coûte environ **0,20 $/h** (≈ 5 $ pour 24 h). Éteinte (`make lab-stop`), il ne reste que les 4 disques et l'IP publique.
 
 **Bonne pratique : `make lab-stop` à chaque fin de séance.** L'extinction automatique d'Azure
 n'existe pas en `denmarkeast`.
 
-## 6. Ce qui reste à faire (hors périmètre de cette étape)
+## 7. Ce qui reste à faire (hors périmètre de cette étape)
 
 Le schéma du projet prévoit aussi ces outils, pas encore déployés :
 
@@ -132,7 +145,7 @@ Le schéma du projet prévoit aussi ces outils, pas encore déployés :
    le driver Podman (`molecule-plugins[podman]`, déjà installé).
 5. La partie Windows du rôle de Yohann n'est testée par aucun test automatique.
 
-## 7. Problèmes rencontrés
+## 8. Problèmes rencontrés
 
 | Symptôme | Cause | Solution |
 |---|---|---|

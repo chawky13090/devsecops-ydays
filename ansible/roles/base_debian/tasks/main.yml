@@ -20,6 +20,20 @@
       tags: base_package
   tags: base_install
 
+- name: Set the default locale
+  become: true
+  block:
+    # Sans locale UTF-8, Ansible refuse de démarrer en SSH sur les images minimales
+    - name: Set the UTF-8 locale
+      ansible.builtin.copy:
+        dest: /etc/default/locale
+        content: "LANG=C.UTF-8\n"
+        owner: root
+        group: root
+        mode: "0644"
+      tags: locale_conf
+  tags: base_config
+
 - name: Harden SSH
   become: true
   block:
