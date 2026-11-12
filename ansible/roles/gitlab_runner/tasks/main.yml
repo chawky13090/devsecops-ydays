@@ -88,7 +88,7 @@
 
     - name: Trust the GitLab certificate
       ansible.builtin.copy:
-        content: "{{ gitlab_runner_cert.certificate }}"
+        content: "{{ gitlab_runner_cert.cert }}"
         dest: "{{ gitlab_runner_ca_file }}"
         owner: root
         group: root
