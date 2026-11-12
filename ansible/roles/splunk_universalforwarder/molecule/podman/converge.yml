@@ -1,0 +1,7 @@
+---
+# Role variables come from the inventory defined in molecule.yml
+- name: Converge
+  hosts: all
+
+  roles:
+    - role: splunk_universalforwarder
