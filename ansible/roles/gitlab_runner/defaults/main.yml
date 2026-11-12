@@ -1,0 +1,17 @@
+---
+# Valeurs techniques : GitLab Runner (paquet officiel, dépôt packages.gitlab.com)
+gitlab_runner_version: ""          # vide = dernière version du dépôt ; épingler ex: "18.5.0-1"
+gitlab_runner_repo_url: "https://packages.gitlab.com/runner/gitlab-runner/debian/"
+gitlab_runner_key_url: "https://packages.gitlab.com/runner/gitlab-runner/gpgkey"
+gitlab_runner_key_path: /etc/apt/keyrings/runner_gitlab-runner.asc
+# Le dépôt peut ne pas publier la suite de l'OS (trixie) : on retombe alors sur cette suite
+gitlab_runner_repo_suite: "{{ ansible_distribution_release }}"
+gitlab_runner_user: gitlab-runner
+gitlab_runner_config_dir: /etc/gitlab-runner
+gitlab_runner_ca_file: /etc/gitlab-runner/certs/gitlab.crt
+gitlab_runner_executor: shell
+gitlab_runner_concurrent: 1
+gitlab_runner_description: "{{ inventory_hostname }}"
+gitlab_runner_tags: "podman,molecule"
+# Jobs Podman rootless : plage d'UID dédiée à l'utilisateur du Runner
+gitlab_runner_subid_range: "200000-265535"

@@ -1,0 +1,159 @@
+---
+- name: Check mandatory variables are provided
+  ansible.builtin.assert:
+    that:
+      - gitlab_runner_server_hostname is defined and gitlab_runner_server_hostname | length > 0
+      - gitlab_runner_server_ip is defined and gitlab_runner_server_ip | length > 0
+      - gitlab_runner_token is defined and gitlab_runner_token | length > 0
+    fail_msg: "Missing variables (playbook): gitlab_runner_server_hostname, gitlab_runner_server_ip, gitlab_runner_token."
+  tags: runner_var_check
+
+- name: Check the OS is supported (Debian x86_64 with systemd)
+  ansible.builtin.assert:
+    that:
+      - ansible_distribution == "Debian"
+      - ansible_service_mgr == "systemd"
+    fail_msg: "Unsupported host: the role needs Debian with systemd."
+  tags: os_check
+
+- name: Install GitLab Runner
+  become: true
+  block:
+    - name: Install the prerequisites
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+          - git
+          - python3-cryptography
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+      tags: runner_package
+
+    - name: Download the GitLab Runner repository key
+      ansible.builtin.get_url:
+        url: "{{ gitlab_runner_key_url }}"
+        dest: "{{ gitlab_runner_key_path }}"
+        owner: root
+        group: root
+        mode: "0644"
+      tags: runner_package
+
+    - name: Add the GitLab Runner repository
+      ansible.builtin.deb822_repository:
+        name: runner_gitlab-runner
+        types: deb
+        uris: "{{ gitlab_runner_repo_url }}"
+        suites: "{{ gitlab_runner_repo_suite }}"
+        components: main
+        signed_by: "{{ gitlab_runner_key_path }}"
+        state: present
+      tags: runner_package
+
+    - name: Install the GitLab Runner package
+      ansible.builtin.apt:
+        name: "gitlab-runner{{ '=' + gitlab_runner_version if gitlab_runner_version | length > 0 else '' }}"
+        state: present
+        update_cache: true
+      tags: runner_package
+  tags: runner_install
+
+- name: Let the Runner trust and reach the GitLab server
+  become: true
+  block:
+    - name: Resolve the GitLab server name
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        regexp: "\\s{{ gitlab_runner_server_hostname | regex_escape }}$"
+        line: "{{ gitlab_runner_server_ip }} {{ gitlab_runner_server_hostname }}"
+      tags: runner_trust
+
+    - name: Create the certificates directory
+      ansible.builtin.file:
+        path: "{{ gitlab_runner_ca_file | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      tags: runner_trust
+
+    # CA du lab = certificat auto-signé du serveur : on le récupère et on lui fait confiance explicitement
+    - name: Fetch the GitLab certificate
+      community.crypto.get_certificate:
+        host: "{{ gitlab_runner_server_hostname }}"
+        port: 443
+      register: gitlab_runner_cert
+      tags: runner_trust
+
+    - name: Trust the GitLab certificate
+      ansible.builtin.copy:
+        content: "{{ gitlab_runner_cert.certificate }}"
+        dest: "{{ gitlab_runner_ca_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart GitLab Runner
+      tags: runner_trust
+  tags: runner_config
+
+- name: Prepare Podman rootless for the Runner user
+  become: true
+  block:
+    - name: Check the subuid range of the Runner user
+      ansible.builtin.command: "grep -q '^{{ gitlab_runner_user }}:' /etc/subuid"
+      register: gitlab_runner_subuid
+      changed_when: false
+      failed_when: false
+      tags: runner_podman
+
+    - name: Give subuid and subgid ranges to the Runner user
+      ansible.builtin.command: "usermod --add-subuids {{ gitlab_runner_subid_range }} --add-subgids {{ gitlab_runner_subid_range }} {{ gitlab_runner_user }}"
+      when: gitlab_runner_subuid.rc != 0
+      changed_when: true
+      tags: runner_podman
+  tags: runner_config
+
+- name: Register the Runner
+  become: true
+  block:
+    - name: Register the Runner on GitLab
+      ansible.builtin.command: >-
+        gitlab-runner register --non-interactive
+        --url https://{{ gitlab_runner_server_hostname }}
+        --token {{ gitlab_runner_token }}
+        --executor {{ gitlab_runner_executor }}
+        --description {{ gitlab_runner_description }}
+        --tls-ca-file {{ gitlab_runner_ca_file }}
+      args:
+        creates: "{{ gitlab_runner_config_dir }}/config.toml"
+      no_log: true  # le jeton d'authentification ne doit pas apparaître dans les logs
+      notify: Restart GitLab Runner
+      tags: runner_register
+
+    - name: Set the Runner concurrency
+      ansible.builtin.lineinfile:
+        path: "{{ gitlab_runner_config_dir }}/config.toml"
+        regexp: '^concurrent\s*='
+        line: "concurrent = {{ gitlab_runner_concurrent }}"
+      notify: Restart GitLab Runner
+      tags: runner_register
+
+    - name: Enable and start the Runner service
+      ansible.builtin.systemd:
+        name: gitlab-runner
+        enabled: true
+        state: started
+      tags: runner_register
+
+    - name: Apply pending restart before checking the Runner
+      ansible.builtin.meta: flush_handlers
+      tags: runner_status_check
+
+    - name: Check the Runner can reach GitLab
+      ansible.builtin.command: gitlab-runner verify
+      register: gitlab_runner_verify
+      changed_when: false
+      failed_when: "'is valid' not in gitlab_runner_verify.stderr + gitlab_runner_verify.stdout"
+      tags: runner_status_check
+  tags: runner_register

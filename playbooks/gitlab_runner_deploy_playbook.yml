@@ -1,0 +1,43 @@
+---
+# 1) Sur GitLab : crée (ou retrouve) le Runner d'instance et lit son jeton d'authentification.
+#    Idempotent : un Runner de même description n'est jamais recréé.
+- name: Create the instance Runner on GitLab CE
+  hosts: gitlab
+  remote_user: ansible-user
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Get the Runner authentication token
+      ansible.builtin.command:
+        argv:
+          - gitlab-rails
+          - runner
+          - |
+            d = 'vm-molecule'
+            r = Ci::Runner.find_by(description: d)
+            r ||= Ci::Runners::CreateRunnerService.new(user: User.find_by_username('root'),
+              params: { runner_type: 'instance_type', description: d,
+                        tag_list: %w[podman molecule], run_untagged: true }).execute.payload[:runner]
+            puts "TOKEN=#{r.token}"
+      register: gitlab_runner_create
+      changed_when: false
+      no_log: true
+      tags: runner_token
+
+    - name: Keep the token for the Runner play
+      ansible.builtin.set_fact:
+        gitlab_runner_token_value: "{{ gitlab_runner_create.stdout_lines | select('match', '^TOKEN=') | first | regex_replace('^TOKEN=', '') }}"
+      no_log: true
+      tags: runner_token
+
+# 2) Sur le Runner : installation et enregistrement
+- name: Install GitLab Runner
+  hosts: runner
+  remote_user: ansible-user
+  become: false
+  vars:
+    gitlab_runner_server_hostname: gitlab.lab
+    gitlab_runner_server_ip: "{{ hostvars[groups['gitlab'][0]].ansible_host }}"
+    gitlab_runner_token: "{{ hostvars[groups['gitlab'][0]].gitlab_runner_token_value }}"
+  roles:
+    - gitlab_runner
