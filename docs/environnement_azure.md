@@ -322,7 +322,8 @@ par `lab-up` : il faut les redimensionner (ou recréer le lab) pour passer au pr
 
 | Élément | Où | Accès | État |
 |---|---|---|---|
-| 4 VMs Debian 13 (profil `etudiant`, 5 vCPU sur 6) | Azure `denmarkeast` | `make ssh` (IP publique de `vm-ansible` dans `inventories/azure/hosts.yml`) | en marche |
+| 4 VMs Debian 13 (profil `etudiant`, 5 vCPU sur 6) | Azure `denmarkeast` | `make ssh` (IP publique de `vm-ansible` dans `inventories/azure/hosts.yml`) | **désallouées** en fin de séance (`make lab-stop`) : `make lab-start` pour reprendre |
+| Les lignes ci-dessous | | | état à la dernière extinction ; les services redémarrent avec les VMs |
 | Semaphore (projet `devsecops`, 12 modèles de tâches) | `vm-ansible` | `make tunnel-semaphore` puis `http://localhost:3000`, compte `admin` | en marche |
 | GitLab CE (projet `root/devsecops`) | `vm-k3s-ci` | `make tunnel` puis `https://localhost:8443`, compte `root` | en marche |
 | GitLab Runner + swap 2 Go | `vm-molecule` | (aucun) | en ligne |
