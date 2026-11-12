@@ -93,7 +93,7 @@ rôle de Yohann (voir `README.md` à la racine).
 | `gitlab_ce` | `vm-k3s-ci` (groupe `gitlab`) | GitLab CE (paquet Omnibus), swap 4 Go, HTTPS avec certificat auto-signé |
 | `gitlab_runner` | `vm-molecule` (groupe `runner`) | GitLab Runner (shell executor), confiance au certificat de GitLab, Podman rootless, swap de 2 Go |
 | `semaphore` | `vm-ansible` (groupe `controleur`) | Semaphore (édition communautaire, paquet vérifié par checksum), service systemd sur `127.0.0.1:3000`, compte admin |
-| `semaphore_config` | `vm-ansible` (groupe `controleur`) | Configure Semaphore par son API : projet, clés SSH, dépôt, inventaire, secrets, un modèle de tâche par playbook |
+| `semaphore_config` | `vm-ansible` (groupe `controleur`) | Configure Semaphore par son API : projet, clés SSH, dépôt, inventaire, secrets, un modèle de tâche par playbook avec son survey |
 | `gitlab_project` | `vm-k3s-ci` (groupe `gitlab`) | Projet GitLab `root/devsecops` et clés SSH publiques autorisées à pousser |
 | `gitlab_renovate` | `vm-k3s-ci` (groupe `gitlab`) | Jeton de Renovate (variable CI masquée, renouvelé avant expiration) et planification hebdomadaire |
 | `splunk_universalforwarder` | (exemple de Yohann) | Installe le Splunk UF sur Debian/Ubuntu/Windows. Testé par Molecule |
@@ -234,6 +234,17 @@ playbooks comme variables chiffrées. Vérifié en lançant un modèle depuis Se
 Pour **changer un secret** : supprimer l'environnement `lab-secrets` dans Semaphore puis relancer
 `semaphore_config_deploy_playbook.yml` ; il est recréé et les modèles sont repointés (testé).
 
+**Survey** (formulaire demandé au lancement d'un modèle). Il se déclare dans `semaphore_config_templates`
+(`survey_vars` : `name`, `title`, `description`, `type` = `string`, `int`, `secret` ou `enum`, `required: true`,
+`values` pour une liste) ; les valeurs arrivent au playbook comme variables. Deux modèles en ont un :
+- « Splunk Universal Forwarder » : les 5 variables listées dans l'en-tête de son playbook
+  (`splunk_uf_admin_user`, `splunk_uf_admin_pass`, `octet3_hf`, `octet4_hf`, `index`) ;
+- « Test du survey (sans effet) » : un champ de chaque type, joue `semaphore_survey_check_playbook.yml` qui
+  vérifie la réception sans modifier aucune machine. Testé : valeurs valides acceptées et reçues avec le bon
+  type (le secret n'est jamais affiché) ; un choix hors liste est refusé par Semaphore avant tout lancement.
+Particularités de l'API : les champs `secret` se passent dans le champ `secret` de la tâche, pas dans
+`environment` ; et l'API omet `required` quand il vaut `false` (n'écrire que `required: true`).
+
 **Renovate** (mises à jour des versions épinglées). Chaque lundi à 04:00 UTC, une planification GitLab lance
 un pipeline qui ne contient que le job `renovate` : un conteneur Podman exécute Renovate, qui ouvre une Merge
 Request par dépendance dépassée. Cette Merge Request déclenche le pipeline complet (lint, scanners, Molecule),
@@ -263,11 +274,11 @@ par `lab-up` : il faut les redimensionner (ou recréer le lab) pour passer au pr
 1. **DefectDojo** et **OpenBao** sur `vm-k3s-ci` : GitLab occupe déjà l'essentiel des 4 Go de cette VM. À
    déployer avec le profil `complet` (16 Go).
 2. **ZAP** (test dynamique) : il faut d'abord une application web à scanner (prévue sur `vm-k3s-prod`).
-3. **Semaphore : champs de saisie (survey).** Les modèles de tâches existent, mais aucun n'a encore de
-   formulaire de saisie (variables demandées au lancement), prévu par la méthodologie du README.
-4. Tests Molecule pour `gitlab_ce`, `gitlab_runner`, `gitlab_project`, `gitlab_renovate`, `semaphore` et
+3. Tests Molecule pour `gitlab_ce`, `gitlab_runner`, `gitlab_project`, `gitlab_renovate`, `semaphore` et
    `semaphore_config` : ils exigent un vrai GitLab, systemd complet ou un Semaphore en marche, un conteneur de
    test simple ne suffit pas.
+4. Survey du modèle Splunk : déclaré et visible dans Semaphore, mais jamais lancé pour de vrai (il déploierait
+   sur toutes les machines). Seul le modèle de test du survey a été exécuté de bout en bout.
 5. La partie Windows du rôle de Yohann n'est testée par aucun test automatique.
 
 ## 10. Problèmes rencontrés
@@ -281,6 +292,8 @@ par `lab-up` : il faut les redimensionner (ou recréer le lab) pour passer au pr
 | Ansible : `unsupported locale setting` | Le client SSH envoie `LC_*=fr_FR.UTF-8`, absente de la VM | `base_debian` retire `AcceptEnv LC_*` de sshd |
 | Runner : enregistrement ignoré sans erreur | Le paquet crée un `config.toml` vide | Test sur la section `[[runners]]`, pas sur le fichier |
 | `generate_secrets.sh` s'arrêtait sans créer le fichier | `tr \| head` sous `pipefail` : SIGPIPE | Génération par `openssl rand \| tr \| cut` |
+| Lancement d'une tâche : « survey variable ... is a secret and must be passed in the secret field » | Un champ `secret` ne passe pas par `environment` | Le passer dans le champ `secret` de la tâche |
+| Survey : mise à jour à chaque passage du rôle | L'API omet `required` quand il vaut `false` | N'écrire que `required: true` ; comparaison tolérante aux valeurs vides |
 | API Semaphore : `400 Bad Request` à la création du dépôt | Un identifiant passe en chaîne (`"7"`) dans un dictionnaire de `vars` | Corps retypé une fois (`*_id` en entier) dans `ensure.yml` |
 | Rôle Semaphore : option `force` sans effet | Elle ne comparait que le nom, jamais modifié | Supprimée ; rotation par suppression de l'environnement |
 | Semaphore : 2e passage en échec sur le compte admin | `user add` panique (`UNIQUE constraint failed`), sans le mot « exist » | Test de connexion avant de créer le compte |
