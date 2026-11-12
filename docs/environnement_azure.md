@@ -166,11 +166,15 @@ Heavy Forwarder fictif `10.104.1.250:9997` soit les octets `1` et `250`, index `
 Splunk), service actif, `outputs.conf` et `inputs.conf` conformes aux valeurs saisies, `splunkd` ≈ 166 Mo. Un
 second lancement donne `changed=0` (idempotent). Le HF étant fictif, rien n'est réellement envoyé.
 
-Pour **désinstaller** (le rôle n'a pas de retrait ; c'est ce qui a été fait après l'essai), sur la VM :
+**État actuel : le Splunk UF est installé sur `vm-molecule`** (réinstallé par le même modèle, même résultat
+`ok=16 changed=10`), avec le HF fictif ; il redirige donc vers une adresse qui ne répond pas. Il occupe ≈ 166 Mo
+de RAM sur une VM de 2 Go (avec swap) : à surveiller si les jobs du Runner (Renovate, scanners) manquent de mémoire.
+
+Pour **désinstaller** (le rôle n'a pas de retrait ; la procédure a été jouée et vérifiée une fois), sur la VM :
 `systemctl disable --now SplunkForwarder`, supprimer `/etc/systemd/system/SplunkForwarder.service`
 (`daemon-reload`), `apt-get purge splunkforwarder`, `rm -rf /opt/splunkforwarder`, supprimer le `.deb` de
-`/var/tmp`, puis `userdel splunkfwd` et `groupdel splunkfwd`. `vm-molecule` est revenue à son état initial
-(Runner GitLab actif, mémoire et disque identiques).
+`/var/tmp`, puis `userdel splunkfwd` et `groupdel splunkfwd`. Après ce retrait, `vm-molecule` était revenue à son
+état initial (Runner GitLab actif, mémoire et disque identiques).
 
 ## 8. GitLab, Runner et pipeline
 
