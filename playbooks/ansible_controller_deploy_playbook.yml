@@ -1,0 +1,26 @@
+---
+# Étape 1 : prépare le poste de pilotage (clés, Ansible, dépôt).
+# Lancé UNE fois depuis ton poste, avec l'inventaire du provider (voir le Makefile) :
+#   make controller
+- name: Install the Ansible controller
+  hosts: controleur
+  remote_user: ansible-user
+  become: false
+  vars:
+    # Dépôt cloné sur le poste de pilotage, en lecture seule par clé de déploiement
+    ansible_controller_repo_url: "git@github.com:chawky13090/devsecops-ydays.git"
+    ansible_controller_requirements_src: "{{ playbook_dir }}/../requirements-controleur.txt"
+  roles:
+    - ansible_controller
+
+# Étape 2 : autorise la clé du poste de pilotage sur les autres VMs
+- name: Authorize the controller key on the other VMs
+  hosts: all:!controleur
+  remote_user: ansible-user
+  become: false
+  tasks:
+    - name: Authorize the lab key of the controller
+      ansible.posix.authorized_key:
+        user: ansible-user
+        key: "{{ hostvars[groups['controleur'][0]].ansible_controller_pubkeys.results | selectattr('item', 'equalto', 'id_lab') | map(attribute='content') | first | b64decode }}"
+      tags: controller_key

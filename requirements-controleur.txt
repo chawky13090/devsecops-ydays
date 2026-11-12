@@ -1,0 +1,6 @@
+# Outils installés sur le poste de pilotage (rôle ansible_controller)
+ansible-core>=2.18,<2.19
+ansible-lint>=24.2
+yamllint>=1.35
+cryptography>=42.0
+pywinrm>=0.4.3

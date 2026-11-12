@@ -1,0 +1,130 @@
+---
+- name: Check mandatory variables are provided
+  ansible.builtin.assert:
+    that:
+      - ansible_controller_repo_url is defined and ansible_controller_repo_url | length > 0
+      - ansible_controller_requirements_src is defined and ansible_controller_requirements_src | length > 0
+    fail_msg: "Missing variables (playbook): ansible_controller_repo_url, ansible_controller_requirements_src."
+  tags: controller_var_check
+
+- name: Check the OS is supported (Debian 13 with systemd)
+  ansible.builtin.assert:
+    that:
+      - ansible_distribution == "Debian"
+      - ansible_distribution_major_version == "13"
+    fail_msg: "Unsupported OS: {{ ansible_distribution }} {{ ansible_distribution_version }}."
+  tags: os_check
+
+- name: Install the controller tools
+  become: true
+  block:
+    - name: Install the system packages
+      ansible.builtin.apt:
+        name: "{{ ansible_controller_packages }}"
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+      tags: controller_package
+  tags: controller_install
+
+- name: Install Ansible in a virtual environment
+  block:
+    - name: Copy the controller requirements
+      ansible.builtin.copy:
+        src: "{{ ansible_controller_requirements_src }}"
+        dest: "{{ ansible_controller_home }}/requirements-controleur.txt"
+        mode: "0644"
+      tags: controller_package
+
+    - name: Install Ansible and the linters in the virtual environment
+      ansible.builtin.pip:
+        requirements: "{{ ansible_controller_home }}/requirements-controleur.txt"
+        virtualenv: "{{ ansible_controller_venv }}"
+        virtualenv_command: "python3 -m venv"
+      tags: controller_package
+  tags: controller_install
+
+# Deux clés distinctes, pour limiter les dégâts si l'une fuit :
+# - id_github : clé de déploiement GitHub, en lecture seule sur le dépôt
+# - id_lab    : accès SSH aux autres VMs du lab
+- name: Create the SSH keys of the controller
+  block:
+    - name: Create the SSH directory
+      ansible.builtin.file:
+        path: "{{ ansible_controller_home }}/.ssh"
+        state: directory
+        mode: "0700"
+      tags: controller_key
+
+    - name: Create the key pairs (private keys stay on this VM)
+      community.crypto.openssh_keypair:
+        path: "{{ ansible_controller_home }}/.ssh/{{ item }}"
+        type: ed25519
+        comment: "{{ item }}@{{ inventory_hostname }}"
+      loop:
+        - id_github
+        - id_lab
+      tags: controller_key
+
+    - name: Read the public keys
+      ansible.builtin.slurp:
+        src: "{{ ansible_controller_home }}/.ssh/{{ item }}.pub"
+      loop:
+        - id_github
+        - id_lab
+      register: ansible_controller_pubkeys
+      tags: controller_key
+  tags: controller_key
+
+- name: Get the repository
+  block:
+    - name: Get the GitHub SSH host keys
+      ansible.builtin.uri:
+        url: https://api.github.com/meta
+        return_content: true
+      register: ansible_controller_github_meta
+      changed_when: false
+      tags: controller_repo
+
+    # On fait confiance aux clés publiées par GitHub, pas à la première connexion
+    - name: Trust the GitHub host keys
+      ansible.builtin.known_hosts:
+        path: "{{ ansible_controller_home }}/.ssh/known_hosts"
+        name: github.com
+        key: "github.com {{ item }}"
+      loop: "{{ ansible_controller_github_meta.json.ssh_keys }}"
+      tags: controller_repo
+
+    - name: Use the GitHub deploy key for github.com only
+      ansible.builtin.copy:
+        dest: "{{ ansible_controller_home }}/.ssh/config"
+        content: |
+          Host github.com
+            IdentityFile ~/.ssh/id_github
+            IdentitiesOnly yes
+        mode: "0600"
+      tags: controller_repo
+
+    - name: Clone the repository
+      ansible.builtin.git:
+        repo: "{{ ansible_controller_repo_url }}"
+        dest: "{{ ansible_controller_repo_dir }}"
+        version: "{{ ansible_controller_repo_branch }}"
+      tags: controller_repo
+
+    - name: Install the Ansible collections
+      ansible.builtin.command: "{{ ansible_controller_venv }}/bin/ansible-galaxy collection install -r requirements.yml"
+      args:
+        chdir: "{{ ansible_controller_repo_dir }}"
+      register: ansible_controller_collections
+      changed_when: "'was installed successfully' in ansible_controller_collections.stdout"
+      tags: controller_repo
+  tags: controller_repo
+
+- name: Check the controller works
+  block:
+    - name: Check Ansible runs from the virtual environment
+      ansible.builtin.command: "{{ ansible_controller_venv }}/bin/ansible --version"
+      changed_when: false
+      tags: controller_status_check
+  tags: controller_status_check

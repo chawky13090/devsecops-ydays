@@ -1,48 +1,66 @@
 # Raccourcis du projet. "make help" liste les commandes.
+#
+# Deux endroits d'où lancer les commandes :
+#  - ton poste : crée/éteint les VMs (provider) et prépare le poste de pilotage (une fois)
+#  - le poste de pilotage (vm-ansible) : lance tous les déploiements Ansible (make ssh)
 VENV      ?= .venv
 BIN       := $(VENV)/bin
 UF_ROLE   := ansible/roles/splunk_universalforwarder
 SSH_KEY   ?= $(HOME)/.ssh/devsecops_lab
+# Provider d'infrastructure : azure, proxmox, esxi, aws (voir providers/)
+PROVIDER  ?= azure
+LAB       := providers/$(PROVIDER)/lab.sh
+# Inventaire généré par le provider, utilisé seulement depuis ton poste (IP publique + rebond)
+INV_PROV  := inventories/$(PROVIDER)/hosts.yml
+GH_REPO   ?= chawky13090/devsecops-ydays
 
 export PATH := $(abspath $(BIN)):$(PATH)
 
-.PHONY: help venv lint test lab-up lab-stop lab-start lab-status lab-down lab-myip deploy tunnel
+.PHONY: help venv lint test lab-up lab-stop lab-start lab-status lab-down lab-myip controller ssh deploy tunnel
 
 help: ## Liste les commandes
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
 
-venv: ## Installe Ansible, Molecule et les linters dans .venv
+venv: ## (poste ou contrôleur) Installe Ansible et les linters dans .venv
 	python3 -m venv $(VENV)
-	$(BIN)/pip install -q -r $(UF_ROLE)/requirements.txt
+	$(BIN)/pip install -q -r requirements-controleur.txt
 	$(BIN)/ansible-galaxy collection install -r requirements.yml
 
 lint: ## yamllint + ansible-lint
 	$(BIN)/yamllint .
 	$(BIN)/ansible-lint
 
-test: ## Test Molecule du rôle UF (Docker en local)
+test: ## Test Molecule du rôle UF (à lancer sur vm-molecule)
 	cd $(UF_ROLE) && molecule test
 
-lab-up: ## Crée le lab Azure (4 VMs) et l'inventaire
-	scripts/azure_lab.sh up
+lab-up: ## Crée l'infrastructure chez le provider (PROVIDER=azure par défaut)
+	$(LAB) up
 
-lab-stop: ## Désalloue les VMs (stoppe le coût de calcul)
-	scripts/azure_lab.sh stop
+lab-stop: ## Éteint les VMs (stoppe le coût de calcul)
+	$(LAB) stop
 
 lab-start: ## Redémarre les VMs
-	scripts/azure_lab.sh start
+	$(LAB) start
 
 lab-status: ## Affiche les VMs
-	scripts/azure_lab.sh status
+	$(LAB) status
 
 lab-myip: ## Autorise ta nouvelle IP publique en SSH
-	scripts/azure_lab.sh myip
+	$(LAB) myip
 
-lab-down: ## Supprime tout le lab Azure
-	scripts/azure_lab.sh down
+lab-down: ## Supprime toute l'infrastructure
+	$(LAB) down
 
-deploy: ## Déploie tout (socle, Molecule/Podman, K3s)
+controller: ## (une fois, depuis ton poste) Prépare le poste de pilotage vm-ansible
+	$(BIN)/ansible-playbook -i $(INV_PROV) playbooks/ansible_controller_deploy_playbook.yml --tags controller_key
+	scripts/register_deploy_key.sh $(INV_PROV) $(GH_REPO)
+	$(BIN)/ansible-playbook -i $(INV_PROV) playbooks/ansible_controller_deploy_playbook.yml
+
+ssh: ## Te connecte au poste de pilotage (vm-ansible)
+	ssh -i $(SSH_KEY) -t ansible-user@$$(sed -n '/vm-ansible:/{n;s/.*ansible_host: //p}' $(INV_PROV)) 'cd devsecops && exec bash -l'
+
+deploy: ## (sur vm-ansible) Déploie tout : socle, Molecule/Podman, K3s
 	$(BIN)/ansible-playbook playbooks/site_playbook.yml
 
 tunnel: ## Tunnel SSH vers vm-k3s-ci : https://localhost:8443
-	ssh -i $(SSH_KEY) -N -L 8443:10.104.1.30:443 ansible-user@$$(sed -n '/vm-ansible:/{n;s/.*ansible_host: //p}' inventories/azure/hosts.yml)
+	ssh -i $(SSH_KEY) -N -L 8443:10.104.1.30:443 ansible-user@$$(sed -n '/vm-ansible:/{n;s/.*ansible_host: //p}' $(INV_PROV))

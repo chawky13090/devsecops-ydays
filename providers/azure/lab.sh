@@ -7,13 +7,13 @@
 #   vm-k3s-ci     K3s pour la CI/CD (GitLab CE, Runner, OpenBao, DefectDojo...)
 #   vm-k3s-prod   K3s de déploiement test/prod (Semaphore y déploie)
 #
-#   scripts/azure_lab.sh up         crée tout (peut être relancé sans risque)
-#   scripts/azure_lab.sh inventory  régénère inventories/azure/hosts.yml
-#   scripts/azure_lab.sh myip       autorise ta nouvelle IP publique en SSH
-#   scripts/azure_lab.sh stop       désalloue les VMs (plus de coût de calcul)
-#   scripts/azure_lab.sh start      redémarre les VMs
-#   scripts/azure_lab.sh status     affiche les VMs et leur état
-#   scripts/azure_lab.sh down       supprime tout le lab (groupe de ressources)
+#   providers/azure/lab.sh up         crée tout (peut être relancé sans risque)
+#   providers/azure/lab.sh inventory  régénère inventories/azure/hosts.yml
+#   providers/azure/lab.sh myip       autorise ta nouvelle IP publique en SSH
+#   providers/azure/lab.sh stop       désalloue les VMs (plus de coût de calcul)
+#   providers/azure/lab.sh start      redémarre les VMs
+#   providers/azure/lab.sh status     affiche les VMs et leur état
+#   providers/azure/lab.sh down       supprime tout le lab (groupe de ressources)
 set -euo pipefail
 
 RG="${LAB_RG:-rg-devsecops-ydays}"
@@ -22,17 +22,17 @@ ADMIN_USER="ansible-user"
 SSH_KEY="${LAB_SSH_KEY:-$HOME/.ssh/devsecops_lab}"
 SHUTDOWN_UTC="${LAB_SHUTDOWN_UTC:-1900}"  # extinction automatique chaque jour (UTC)
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 INVENTORY="$ROOT/inventories/azure/hosts.yml"
 
 VNET="vnet-lab"; VNET_CIDR="10.104.0.0/16"
 SUBNET="snet-lab"
 NSG="nsg-lab"
 
-# Coût minimal : tailles les plus petites qui tiennent la charge (5 vCPU au total).
+# Coût minimal : tailles les plus petites qui tiennent la charge (6 vCPU au total, le quota étudiant).
 # Seul vm-k3s-ci a 4 Go : GitLab CE ne démarre pas avec moins.
 IMAGE="Debian:debian-13:13-gen2:latest"
-IP_ANSIBLE="10.104.1.10"; SIZE_ANSIBLE="Standard_B1s"       # 1 vCPU / 1 Go (le moins cher)
+IP_ANSIBLE="10.104.1.10"; SIZE_ANSIBLE="Standard_B2als_v2"  # 2 vCPU / 4 Go : Ansible + Semaphore + linters
 IP_MOLECULE="10.104.1.20"; SIZE_MOLECULE="Standard_B1ms"    # 1 vCPU / 2 Go
 IP_K3S_CI="10.104.1.30"; SIZE_K3S_CI="Standard_B2als_v2"    # 2 vCPU / 4 Go
 IP_K3S_PROD="10.104.1.40"; SIZE_K3S_PROD="Standard_B1ms"    # 1 vCPU / 2 Go (K3s seul tient en 2 Go)
@@ -140,7 +140,7 @@ inventaire() {
   log "Écriture de $INVENTORY (point d'entrée : $pip)"
   cat > "$INVENTORY" <<EOF
 ---
-# Généré par scripts/azure_lab.sh inventory : ne pas modifier, ne pas commiter
+# Généré par providers/azure/lab.sh inventory : ne pas modifier, ne pas commiter
 all:
   vars:
     ansible_user: $ADMIN_USER

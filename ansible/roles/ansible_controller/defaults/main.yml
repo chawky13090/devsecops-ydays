@@ -1,0 +1,11 @@
+---
+# Valeurs techniques du poste de pilotage
+ansible_controller_packages:
+  - git
+  - openssh-client
+  - python3-venv
+  - python3-pip
+ansible_controller_home: "/home/ansible-user"
+ansible_controller_venv: "{{ ansible_controller_home }}/.venv"
+ansible_controller_repo_dir: "{{ ansible_controller_home }}/devsecops"
+ansible_controller_repo_branch: main

@@ -1,0 +1,17 @@
+---
+galaxy_info:
+  role_name: ansible_controller
+  namespace: ydays
+  author: Équipe DevSecOps
+  description: Poste de pilotage Ansible (venv, clés SSH dédiées, dépôt git cloné par clé de déploiement)
+  license: MIT
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - ansible
+    - controller
+
+dependencies: []
