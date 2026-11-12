@@ -16,7 +16,7 @@ GH_REPO   ?= chawky13090/devsecops-ydays
 
 export PATH := $(abspath $(BIN)):$(PATH)
 
-.PHONY: help venv lint test lab-up lab-stop lab-start lab-status lab-down lab-myip controller secrets gitlab-remote ssh deploy tunnel tunnel-semaphore
+.PHONY: help venv lint test lab-plan lab-up lab-stop lab-start lab-status lab-down lab-myip controller secrets gitlab-remote ssh deploy tunnel tunnel-semaphore
 
 help: ## Liste les commandes
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
@@ -32,6 +32,9 @@ lint: ## yamllint + ansible-lint
 
 test: ## (sur vm-molecule) Test Molecule du rôle UF avec Podman rootless
 	cd $(UF_ROLE) && $(HOME)/.venv-molecule/bin/molecule test -s podman
+
+lab-plan: ## Affiche le profil de tailles (LAB_PROFILE=etudiant|complet) et le quota de la région, sans rien créer
+	$(LAB) plan
 
 lab-up: ## Crée l'infrastructure chez le provider (PROVIDER=azure par défaut)
 	$(LAB) up

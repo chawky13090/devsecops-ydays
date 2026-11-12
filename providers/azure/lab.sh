@@ -8,6 +8,7 @@
 #   vm-k3s-prod   K3s de déploiement test/prod (Semaphore y déploie)
 #
 #   providers/azure/lab.sh up         crée tout (peut être relancé sans risque)
+#   providers/azure/lab.sh plan       affiche le profil de tailles et le compare au quota (ne crée rien)
 #   providers/azure/lab.sh inventory  régénère inventories/azure/hosts.yml
 #   providers/azure/lab.sh myip       autorise ta nouvelle IP publique en SSH
 #   providers/azure/lab.sh stop       désalloue les VMs (plus de coût de calcul)
@@ -29,13 +30,31 @@ VNET="vnet-lab"; VNET_CIDR="10.104.0.0/16"
 SUBNET="snet-lab"
 NSG="nsg-lab"
 
-# Coût minimal : tailles les plus petites qui tiennent la charge (5 vCPU au total, quota étudiant = 6).
-# Seul vm-k3s-ci a 4 Go : GitLab CE ne démarre pas avec moins.
+# Profils de tailles : LAB_PROFILE=etudiant (défaut) ou complet.
+#  - etudiant : tailles minimales, 5 vCPU au total (quota Azure for Students = 6 vCPU par région).
+#               Seul vm-k3s-ci a 4 Go : GitLab CE ne démarre pas avec moins.
+#  - complet  : pour un abonnement au quota relevé (14 vCPU) : GitLab + DefectDojo + OpenBao sur vm-k3s-ci
+#               (16 Go), Semaphore et Renovate à l'aise. À utiliser après un changement d'abonnement.
+# Chaque taille peut aussi être forcée seule : LAB_SIZE_ANSIBLE, LAB_SIZE_MOLECULE, LAB_SIZE_K3S_CI, LAB_SIZE_K3S_PROD.
+PROFILE="${LAB_PROFILE:-etudiant}"
+case "$PROFILE" in
+  etudiant)
+    P_ANSIBLE="Standard_B1ms"       # 1 vCPU / 2 Go : Ansible + Semaphore (34 Mo)
+    P_MOLECULE="Standard_B1ms"      # 1 vCPU / 2 Go : Runner, Molecule, scanners, Renovate (avec swap)
+    P_K3S_CI="Standard_B2als_v2"    # 2 vCPU / 4 Go : GitLab CE
+    P_K3S_PROD="Standard_B1ms" ;;   # 1 vCPU / 2 Go : K3s seul tient en 2 Go
+  complet)
+    P_ANSIBLE="Standard_B2als_v2"   # 2 vCPU / 4 Go
+    P_MOLECULE="Standard_B4als_v2"  # 4 vCPU / 8 Go : tests Molecule et scanners en parallèle
+    P_K3S_CI="Standard_B4as_v2"     # 4 vCPU / 16 Go : GitLab CE + DefectDojo + OpenBao
+    P_K3S_PROD="Standard_B4als_v2" ;;  # 4 vCPU / 8 Go : applications testées
+  *) echo "Profil inconnu : $PROFILE (etudiant ou complet)" >&2; exit 1 ;;
+esac
 IMAGE="Debian:debian-13:13-gen2:latest"
-IP_ANSIBLE="10.104.1.10"; SIZE_ANSIBLE="Standard_B1ms"       # 1 vCPU / 2 Go : Ansible
-IP_MOLECULE="10.104.1.20"; SIZE_MOLECULE="Standard_B1ms"    # 1 vCPU / 2 Go
-IP_K3S_CI="10.104.1.30"; SIZE_K3S_CI="Standard_B2als_v2"    # 2 vCPU / 4 Go
-IP_K3S_PROD="10.104.1.40"; SIZE_K3S_PROD="Standard_B1ms"    # 1 vCPU / 2 Go (K3s seul tient en 2 Go)
+IP_ANSIBLE="10.104.1.10"; SIZE_ANSIBLE="${LAB_SIZE_ANSIBLE:-$P_ANSIBLE}"
+IP_MOLECULE="10.104.1.20"; SIZE_MOLECULE="${LAB_SIZE_MOLECULE:-$P_MOLECULE}"
+IP_K3S_CI="10.104.1.30"; SIZE_K3S_CI="${LAB_SIZE_K3S_CI:-$P_K3S_CI}"
+IP_K3S_PROD="10.104.1.40"; SIZE_K3S_PROD="${LAB_SIZE_K3S_PROD:-$P_K3S_PROD}"
 PIP_ANSIBLE="pip-vm-ansible"
 
 log() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
@@ -47,6 +66,46 @@ verifier_prerequis() {
     command -v "$cmd" >/dev/null || { echo "Commande absente : $cmd" >&2; exit 1; }
   done
   az account show >/dev/null || { echo "Lance d'abord 'az login'." >&2; exit 1; }
+}
+
+# vCPU d'une taille de VM dans la région du lab (vide si la taille n'existe pas)
+vcpus_de() { az vm list-sizes -l "$LOCATION" --query "[?name=='$1'].numberOfCores | [0]" -o tsv 2>/dev/null; }
+
+# Compare le besoin du profil au quota de la région. Seules les VMs pas encore créées comptent :
+# relancer "up" sur un lab existant ne doit pas échouer parce que ses propres VMs occupent déjà le quota.
+# Sans argument : affiche le plan. Avec "strict" : échoue si le quota est insuffisant.
+verifier_quota() {
+  local mode="${1:-plan}" nom taille c total=0 nouveau=0 limite utilise etat actuelle
+  log "Profil $PROFILE en $LOCATION"
+  for nom in ansible molecule k3s-ci k3s-prod; do
+    case "$nom" in
+      ansible) taille="$SIZE_ANSIBLE" ;; molecule) taille="$SIZE_MOLECULE" ;;
+      k3s-ci) taille="$SIZE_K3S_CI" ;; k3s-prod) taille="$SIZE_K3S_PROD" ;;
+    esac
+    c="$(vcpus_de "$taille")"
+    [[ -n "$c" ]] || { echo "Taille inconnue en $LOCATION : $taille" >&2; exit 1; }
+    total=$((total + c))
+    if exists az vm show -g "$RG" -n "vm-$nom"; then
+      actuelle="$(az vm show -g "$RG" -n "vm-$nom" --query hardwareProfile.vmSize -o tsv 2>/dev/null)"
+      if [[ "$actuelle" == "$taille" ]]; then etat="existe"
+      else etat="existe en $actuelle : 'up' ne redimensionne pas une VM existante"; fi
+    else etat="à créer"; nouveau=$((nouveau + c)); fi
+    printf '  vm-%-10s %-20s %s vCPU  (%s)\n' "$nom" "$taille" "$c" "$etat"
+  done
+  # "az" renvoie les deux valeurs sur deux lignes : une lecture par ligne
+  { read -r limite; read -r utilise; } < <(az vm list-usage -l "$LOCATION" --query "[?name.value=='cores'].[limit,currentValue] | [0]" -o tsv)
+  [[ -n "${limite:-}" && -n "${utilise:-}" ]] || { echo "Quota de $LOCATION illisible (az vm list-usage)" >&2; exit 1; }
+  printf '  Total du profil : %s vCPU | quota de la région : %s (déjà utilisés : %s) | à créer : %s\n' "$total" "$limite" "$utilise" "$nouveau"
+  # Même sans rien à créer, un profil plus gros que le quota est irréalisable : on le dit dans le plan
+  if (( total > limite )); then
+    echo "  /!\\ Ce profil demande $total vCPU, la région $LOCATION en autorise $limite : il faut relever le quota ou changer d'abonnement." >&2
+  fi
+  if (( utilise + nouveau > limite )); then
+    echo "Quota insuffisant : il faudrait $((utilise + nouveau)) vCPU pour une limite de $limite en $LOCATION." >&2
+    echo "Demande une augmentation (portail Azure : Quotas > Compute), change de profil (LAB_PROFILE) ou d'abonnement." >&2
+    [[ "$mode" == "strict" ]] && exit 1
+  fi
+  return 0
 }
 
 creer_cle_ssh() {
@@ -185,10 +244,12 @@ EOF
 case "${1:-}" in
   up)
     verifier_prerequis; creer_cle_ssh
+    verifier_quota strict
     reseau; vms; inventaire
     log "Lab prêt. Voir le README pour la suite."
     ;;
   inventory) verifier_prerequis; inventaire ;;
+  plan)      verifier_prerequis; verifier_quota ;;
   myip)      verifier_prerequis; regle_ssh_admin ;;
   stop)
     verifier_prerequis

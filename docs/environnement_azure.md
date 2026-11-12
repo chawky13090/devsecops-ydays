@@ -24,7 +24,7 @@ Ce document décrit l'environnement de déploiement du projet, tel que montré s
 
 | VM | Rôle dans le projet | Taille Azure | vCPU / RAM |
 |---|---|---|---|
-| `vm-ansible` | **Poste de pilotage** : Ansible, point d'entrée SSH (rebond) ; Semaphore prévu (voir §9) | `Standard_B1ms` | 1 / 2 Go |
+| `vm-ansible` | **Poste de pilotage** : Ansible, **Semaphore**, point d'entrée SSH (rebond) | `Standard_B1ms` | 1 / 2 Go |
 | `vm-molecule` | Tests des rôles (Molecule + Podman rootless) et **GitLab Runner** | `Standard_B1ms` | 1 / 2 Go |
 | `vm-k3s-ci` | K3s de la CI/CD (GitLab CE, Runner, OpenBao, DefectDojo) | `Standard_B2als_v2` | 2 / 4 Go |
 | `vm-k3s-prod` | K3s de déploiement test/prod | `Standard_B1ms` | 1 / 2 Go |
@@ -92,6 +92,7 @@ rôle de Yohann (voir `README.md` à la racine).
 | `ansible_controller` | `vm-ansible` | Venv Ansible, clés SSH dédiées, clone du dépôt |
 | `gitlab_ce` | `vm-k3s-ci` (groupe `gitlab`) | GitLab CE (paquet Omnibus), swap 4 Go, HTTPS avec certificat auto-signé |
 | `gitlab_runner` | `vm-molecule` (groupe `runner`) | GitLab Runner (shell executor), confiance au certificat de GitLab, Podman rootless, swap de 2 Go |
+| `semaphore` | `vm-ansible` (groupe `controleur`) | Semaphore (édition communautaire, paquet vérifié par checksum), service systemd sur `127.0.0.1:3000`, compte admin |
 | `gitlab_project` | `vm-k3s-ci` (groupe `gitlab`) | Projet GitLab `root/devsecops` et clés SSH publiques autorisées à pousser |
 | `gitlab_renovate` | `vm-k3s-ci` (groupe `gitlab`) | Jeton de Renovate (variable CI masquée, renouvelé avant expiration) et planification hebdomadaire |
 | `splunk_universalforwarder` | (exemple de Yohann) | Installe le Splunk UF sur Debian/Ubuntu/Windows. Testé par Molecule |
@@ -101,7 +102,8 @@ rôle de Yohann (voir `README.md` à la racine).
 | `base_debian_deploy_playbook.yml` | `all` | `base_debian` |
 | `podman_molecule_deploy_playbook.yml` | `molecule` | `podman_molecule` |
 | `k3s_deploy_playbook.yml` | `k3s` | `k3s` |
-| `site_playbook.yml` | tout | enchaîne tout dans l'ordre : socle, Molecule, K3s, GitLab, projet, Runner, Renovate |
+| `site_playbook.yml` | tout | enchaîne tout dans l'ordre : socle, Molecule, K3s, Semaphore, GitLab, projet, Runner, Renovate |
+| `semaphore_deploy_playbook.yml` | `controleur` | `semaphore` |
 | `gitlab_ce_deploy_playbook.yml` | `gitlab` | `gitlab_ce` |
 | `gitlab_project_deploy_playbook.yml` | `gitlab` | `gitlab_project` |
 | `gitlab_runner_deploy_playbook.yml` | `gitlab`, puis `runner` | crée le Runner dans GitLab, puis `gitlab_runner` |
@@ -118,11 +120,13 @@ Prérequis : `az login` fait, `gh` connecté, Python 3.
 
 ```bash
 make venv          # (ton poste, une fois) installe Ansible dans .venv
-make lab-up        # crée le réseau, le pare-feu et les 4 VMs + l'inventaire
+make lab-plan      # profil de tailles (LAB_PROFILE=etudiant|complet) comparé au quota, sans rien créer
+make lab-up        # crée le réseau, le pare-feu et les 4 VMs + l'inventaire (refuse si le quota est insuffisant)
 make controller    # (une fois) prépare vm-ansible : clés, Ansible, clone du dépôt
 make secrets       # (ton poste) génère .secrets/lab.secrets.yml s'il manque, le copie sur vm-ansible
 make gitlab-remote # (ton poste) clé SSH + remote "gitlab" (puis commit de la clé publique)
 make ssh           # te connecte à vm-ansible : le poste de pilotage
+make tunnel-semaphore  # tunnel SSH, puis http://localhost:3000 (compte admin, mot de passe dans .secrets/)
 make deploy        # SUR vm-ansible : tout (socle, Molecule, K3s, GitLab, projet, Runner, Renovate), idempotent
 make lint          # yamllint + ansible-lint
 make lab-status    # état des VMs
@@ -166,7 +170,9 @@ idempotente (la relancer ne change rien si tout est déjà en place).
 | Projet GitLab, clés SSH publiques autorisées | rôle `gitlab_project` + `inventories/lab/ssh_keys/*.pub` |
 | Runner (création dans GitLab, installation, swap) | playbook et rôle `gitlab_runner` |
 | Jeton, variable CI et planification de Renovate | rôle `gitlab_renovate` |
-| Mot de passe root de GitLab | `scripts/generate_secrets.sh` (jamais commité) |
+| Semaphore (paquet, service, compte admin) | rôle `semaphore` |
+| Tailles des VMs et contrôle du quota | `providers/azure/lab.sh` (`LAB_PROFILE`) |
+| Mots de passe (root GitLab, admin Semaphore) | `scripts/generate_secrets.sh` (jamais commité) |
 | Clé SSH et remote de ton poste | `scripts/setup_gitlab_remote.sh` |
 | Pipeline, scanners, Renovate | `.gitlab-ci.yml`, `scripts/ci_*.sh`, `.checkov.yaml`, `renovate.json5` |
 
@@ -226,16 +232,28 @@ quand il expire dans moins de 30 jours. Pour un passage immédiat : *Build → P
 ## 9. Ce qui reste à faire
 
 Tout ce qui est prévu au schéma du projet **reste au programme**. Ce qui n'est pas encore déployé est
-limité par les ressources de l'abonnement étudiant (6 vCPU, VMs de 2 à 4 Go), pas abandonné : il suffira de
-changer de taille de VM ou d'abonnement, tout est écrit pour s'installer par du code.
+limité par les ressources de l'abonnement étudiant (6 vCPU), pas abandonné : il suffira de changer
+d'abonnement puis de profil de tailles (voir ci-dessous), tout est écrit pour s'installer par du code.
+
+**Quota et profils de tailles.** Mesure faite sur les 63 régions : l'abonnement Azure for Students plafonne
+**toutes** les régions à 6 vCPU, et une politique n'autorise que 5 régions (`denmarkeast`, `francecentral`,
+`swedencentral`, `spaincentral`, `switzerlandnorth`). Dans `francecentral` et `switzerlandnorth`, toutes les
+tailles testées (B, D, A, E, F) sont `NotAvailableForSubscription` ; `swedencentral` est saturée et
+`spaincentral` n'a pas de petites VMs. Seule `denmarkeast` est utilisable : répartir les VMs sur plusieurs
+régions ne donne donc pas plus de vCPU. Pour 16 à 20 vCPU il faut un autre abonnement (Pay-As-You-Go) puis
+une demande de quota (portail Azure : *Quotas → Compute*), y compris pour la famille de VM (`BS`, limitée à 4).
+Ensuite : `LAB_PROFILE=complet make lab-plan` compare le profil (14 vCPU) au quota sans rien créer, et
+`make lab-up` refuse de démarrer si le quota est insuffisant. Les VMs existantes ne sont **pas** redimensionnées
+par `lab-up` : il faut les redimensionner (ou recréer le lab) pour passer au profil `complet`.
 
 1. **DefectDojo** et **OpenBao** sur `vm-k3s-ci` : GitLab occupe déjà l'essentiel des 4 Go de cette VM. À
-   déployer avec une VM plus grande.
-2. **Semaphore** sur `vm-ansible` : il tenait sur la taille d'origine (2 vCPU / 4 Go) ; `vm-ansible` est passée
-   en 1 vCPU / 2 Go pour respecter le quota de 6 vCPU. À remettre avec plus de ressources.
-3. **ZAP** (test dynamique) : il faut d'abord une application web à scanner (prévue sur `vm-k3s-prod`).
-4. Tests Molecule pour `gitlab_ce`, `gitlab_runner`, `gitlab_project` et `gitlab_renovate` : ils exigent un
-   vrai GitLab, un conteneur de test ne suffit pas.
+   déployer avec le profil `complet` (16 Go).
+2. **ZAP** (test dynamique) : il faut d'abord une application web à scanner (prévue sur `vm-k3s-prod`).
+3. **Semaphore : configuration des projets.** Le service est installé (rôle `semaphore`), mais ses projets,
+   inventaires, clés et modèles de tâches (variable groups, survey) restent à créer, idéalement par l'API
+   de Semaphore, pour que tout soit rejouable.
+4. Tests Molecule pour `gitlab_ce`, `gitlab_runner`, `gitlab_project`, `gitlab_renovate` et `semaphore` : ils
+   exigent un vrai GitLab ou systemd complet, un conteneur de test simple ne suffit pas.
 5. La partie Windows du rôle de Yohann n'est testée par aucun test automatique.
 
 ## 10. Problèmes rencontrés
@@ -249,6 +267,9 @@ changer de taille de VM ou d'abonnement, tout est écrit pour s'installer par du
 | Ansible : `unsupported locale setting` | Le client SSH envoie `LC_*=fr_FR.UTF-8`, absente de la VM | `base_debian` retire `AcceptEnv LC_*` de sshd |
 | Runner : enregistrement ignoré sans erreur | Le paquet crée un `config.toml` vide | Test sur la section `[[runners]]`, pas sur le fichier |
 | `generate_secrets.sh` s'arrêtait sans créer le fichier | `tr \| head` sous `pipefail` : SIGPIPE | Génération par `openssl rand \| tr \| cut` |
+| Semaphore : 2e passage en échec sur le compte admin | `user add` panique (`UNIQUE constraint failed`), sans le mot « exist » | Test de connexion avant de créer le compte |
+| `lab.sh plan` s'arrêtait sans message | `read` renvoie 1 sans retour à la ligne final, `set -e` coupe le script | Une lecture par ligne |
+| Mot de passe ajouté mais fichier en `664` | `umask` ne vaut qu'à la création | `chmod 600` imposé à chaque passage |
 | Renovate : `uninitialized constant ProjectAccessTokens` | Mauvais nom de classe GitLab | `ResourceAccessTokens::CreateService` |
 | Renovate local : « No renovate config file found » | Le mode local ne lit que les fichiers suivis par git | `git add` du fichier avant le test |
 | Renovate peut manquer de mémoire | `vm-molecule` : 2 Go, sans swap | Swap de 2 Go (rôle `gitlab_runner`), Node limité à 768 Mo |
