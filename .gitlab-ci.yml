@@ -11,10 +11,11 @@ default:
     - molecule
 
 variables:
-  CI_VENV: "$HOME/ci-venv"
   UF_ROLE: ansible/roles/splunk_universalforwarder
 
+# $HOME est résolu par le shell du Runner (dans "variables:", GitLab le résoudrait à vide)
 .outils: &outils
+  - export CI_VENV="$HOME/ci-venv"
   - python3 -m venv "$CI_VENV"
   - "$CI_VENV/bin/pip install -q -r requirements-molecule.txt"
   - export PATH="$CI_VENV/bin:$PATH"
