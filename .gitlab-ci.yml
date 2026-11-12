@@ -1,0 +1,36 @@
+---
+# Pipeline exécuté par le Runner de vm-molecule (shell executor, utilisateur gitlab-runner).
+# Les outils sont installés une fois dans un venv persistant hors du dépôt, puis réutilisés.
+stages:
+  - lint
+  - test
+
+default:
+  tags:
+    - podman
+    - molecule
+
+variables:
+  CI_VENV: "$HOME/ci-venv"
+  UF_ROLE: ansible/roles/splunk_universalforwarder
+
+.outils: &outils
+  - python3 -m venv "$CI_VENV"
+  - "$CI_VENV/bin/pip install -q -r requirements-molecule.txt"
+  - export PATH="$CI_VENV/bin:$PATH"
+  - ansible-galaxy collection install -r requirements.yml
+
+lint:
+  stage: lint
+  script:
+    - *outils
+    - yamllint .
+    - ansible-lint
+
+molecule_uf:
+  stage: test
+  needs: [lint]
+  script:
+    - *outils
+    - export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+    - cd "$UF_ROLE" && molecule test -s podman
