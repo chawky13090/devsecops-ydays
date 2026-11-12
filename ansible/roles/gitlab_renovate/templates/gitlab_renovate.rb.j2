@@ -11,7 +11,7 @@ valid = PersonalAccessToken.active.where(name: {{ gitlab_renovate_token_name | t
                            .where("expires_at > ?", {{ gitlab_renovate_token_renew_before_days }}.days.from_now).exists?
 variable = project.variables.find_by(key: {{ gitlab_renovate_variable | to_json }})
 if !valid || variable.nil?
-  response = ProjectAccessTokens::CreateService.new(user, project,
+  response = ResourceAccessTokens::CreateService.new(user, project,
     name: {{ gitlab_renovate_token_name | to_json }}, scopes: [:api, :write_repository],
     access_level: Gitlab::Access::MAINTAINER, expires_at: {{ gitlab_renovate_token_validity_days }}.days.from_now.to_date).execute
   abort("ERREUR création du jeton: #{response.message}") unless response.success?
