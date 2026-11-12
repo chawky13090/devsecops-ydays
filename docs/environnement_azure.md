@@ -24,7 +24,7 @@ Ce document décrit l'environnement de déploiement du projet, tel que montré s
 
 | VM | Rôle dans le projet | Taille Azure | vCPU / RAM |
 |---|---|---|---|
-| `vm-ansible` | **Poste de pilotage** : Ansible, point d'entrée SSH (rebond) | `Standard_B1ms` | 1 / 2 Go |
+| `vm-ansible` | **Poste de pilotage** : Ansible, point d'entrée SSH (rebond) ; Semaphore prévu (voir §9) | `Standard_B1ms` | 1 / 2 Go |
 | `vm-molecule` | Tests des rôles (Molecule + Podman rootless) et **GitLab Runner** | `Standard_B1ms` | 1 / 2 Go |
 | `vm-k3s-ci` | K3s de la CI/CD (GitLab CE, Runner, OpenBao, DefectDojo) | `Standard_B2als_v2` | 2 / 4 Go |
 | `vm-k3s-prod` | K3s de déploiement test/prod | `Standard_B1ms` | 1 / 2 Go |
@@ -91,7 +91,9 @@ rôle de Yohann (voir `README.md` à la racine).
 | `k3s` | `vm-k3s-ci`, `vm-k3s-prod` | Binaire K3s vérifié, config, unité systemd, contrôle « nœud Ready » |
 | `ansible_controller` | `vm-ansible` | Venv Ansible, clés SSH dédiées, clone du dépôt |
 | `gitlab_ce` | `vm-k3s-ci` (groupe `gitlab`) | GitLab CE (paquet Omnibus), swap 4 Go, HTTPS avec certificat auto-signé |
-| `gitlab_runner` | `vm-molecule` (groupe `runner`) | GitLab Runner (shell executor), confiance au certificat de GitLab, Podman rootless |
+| `gitlab_runner` | `vm-molecule` (groupe `runner`) | GitLab Runner (shell executor), confiance au certificat de GitLab, Podman rootless, swap de 2 Go |
+| `gitlab_project` | `vm-k3s-ci` (groupe `gitlab`) | Projet GitLab `root/devsecops` et clés SSH publiques autorisées à pousser |
+| `gitlab_renovate` | `vm-k3s-ci` (groupe `gitlab`) | Jeton de Renovate (variable CI masquée, renouvelé avant expiration) et planification hebdomadaire |
 | `splunk_universalforwarder` | (exemple de Yohann) | Installe le Splunk UF sur Debian/Ubuntu/Windows. Testé par Molecule |
 
 | Playbook | Hôtes | Rôle appelé |
@@ -99,9 +101,11 @@ rôle de Yohann (voir `README.md` à la racine).
 | `base_debian_deploy_playbook.yml` | `all` | `base_debian` |
 | `podman_molecule_deploy_playbook.yml` | `molecule` | `podman_molecule` |
 | `k3s_deploy_playbook.yml` | `k3s` | `k3s` |
-| `site_playbook.yml` | tout | enchaîne les 3 ci-dessus, dans l'ordre |
+| `site_playbook.yml` | tout | enchaîne tout dans l'ordre : socle, Molecule, K3s, GitLab, projet, Runner, Renovate |
 | `gitlab_ce_deploy_playbook.yml` | `gitlab` | `gitlab_ce` |
+| `gitlab_project_deploy_playbook.yml` | `gitlab` | `gitlab_project` |
 | `gitlab_runner_deploy_playbook.yml` | `gitlab`, puis `runner` | crée le Runner dans GitLab, puis `gitlab_runner` |
+| `gitlab_renovate_deploy_playbook.yml` | `gitlab` | `gitlab_renovate` |
 | `splunk_universalforwarder_deploy_playbook.yml` | `all` | `splunk_universalforwarder` |
 
 Chaque rôle suit les conventions du projet : contrôle des variables, contrôle de l'OS, un bloc par
@@ -116,8 +120,10 @@ Prérequis : `az login` fait, `gh` connecté, Python 3.
 make venv          # (ton poste, une fois) installe Ansible dans .venv
 make lab-up        # crée le réseau, le pare-feu et les 4 VMs + l'inventaire
 make controller    # (une fois) prépare vm-ansible : clés, Ansible, clone du dépôt
+make secrets       # (ton poste) génère .secrets/lab.secrets.yml s'il manque, le copie sur vm-ansible
+make gitlab-remote # (ton poste) clé SSH + remote "gitlab" (puis commit de la clé publique)
 make ssh           # te connecte à vm-ansible : le poste de pilotage
-make deploy        # SUR vm-ansible : socle, Podman/Molecule, K3s (idempotent)
+make deploy        # SUR vm-ansible : tout (socle, Molecule, K3s, GitLab, projet, Runner, Renovate), idempotent
 make lint          # yamllint + ansible-lint
 make lab-status    # état des VMs
 make lab-stop      # désalloue les VMs en fin de séance (stoppe le calcul)
@@ -149,17 +155,37 @@ Seul Debian 13 est testé en Podman ; Debian 12 et Ubuntu restent couverts par `
 
 ## 8. GitLab, Runner et pipeline
 
+**Principe : tout s'installe par du code (IaC).** Repartir de zéro = `make lab-up`, `make controller`,
+`make secrets`, puis `make deploy` sur `vm-ansible` : rien ne se fait à la main dans GitLab. Chaque étape est
+idempotente (la relancer ne change rien si tout est déjà en place).
+
+| Ce qui est configuré | Où c'est versionné |
+|---|---|
+| VMs, réseau, règles NSG | `providers/azure/lab.sh` |
+| GitLab CE, certificat, swap | rôle `gitlab_ce` |
+| Projet GitLab, clés SSH publiques autorisées | rôle `gitlab_project` + `inventories/lab/ssh_keys/*.pub` |
+| Runner (création dans GitLab, installation, swap) | playbook et rôle `gitlab_runner` |
+| Jeton, variable CI et planification de Renovate | rôle `gitlab_renovate` |
+| Mot de passe root de GitLab | `scripts/generate_secrets.sh` (jamais commité) |
+| Clé SSH et remote de ton poste | `scripts/setup_gitlab_remote.sh` |
+| Pipeline, scanners, Renovate | `.gitlab-ci.yml`, `scripts/ci_*.sh`, `.checkov.yaml`, `renovate.json5` |
+
+Seule exception, volontaire : le **contenu** du dépôt (`git push gitlab main`) et les secrets eux-mêmes
+(générés, jamais commités).
+
 **Déploiement** (depuis `vm-ansible`, `LC_ALL` n'est plus nécessaire) :
 
 ```bash
+make deploy       # tout, dans l'ordre (playbooks/site_playbook.yml)
+# ou une étape :
 ansible-playbook -i inventories/lab/hosts.yml playbooks/gitlab_ce_deploy_playbook.yml -e @.secrets/lab.secrets.yml
-ansible-playbook -i inventories/lab/hosts.yml playbooks/gitlab_runner_deploy_playbook.yml -e @.secrets/lab.secrets.yml
 ```
 
-Le mot de passe `root` de GitLab (`gitlab_root_pass`) est dans `.secrets/lab.secrets.yml` (ignoré par git,
-à copier à la main sur `vm-ansible`). Le playbook du Runner crée d'abord le Runner d'instance dans GitLab
-(`gitlab-rails runner`, sans recréer un Runner de même nom), puis l'installe et l'enregistre sur `vm-molecule`.
-GitLab n'a pas d'IP publique : pour l'interface web, `make tunnel` puis `https://localhost:8443`.
+Le mot de passe `root` de GitLab (`gitlab_root_pass`) est dans `.secrets/lab.secrets.yml` (ignoré par git),
+créé par `make secrets` qui le copie aussi sur `vm-ansible`. Le playbook du Runner crée d'abord le Runner
+d'instance dans GitLab (`gitlab-rails runner`, sans recréer un Runner de même nom), puis l'installe et
+l'enregistre sur `vm-molecule`. GitLab n'a pas d'IP publique : pour l'interface web, `make tunnel` puis
+`https://localhost:8443`.
 
 **Deux dépôts** : GitHub (`origin`) et GitLab (`gitlab`, projet `root/devsecops`).
 
@@ -169,8 +195,9 @@ git push gitlab main     # GitLab : lance le pipeline
 ```
 
 Le remote `gitlab` passe en SSH par `vm-ansible` (`scripts/gitlab_ssh.sh`, branché par `core.sshCommand`
-dans la config locale du dépôt). Il demande une clé dédiée `~/.ssh/id_gitlab_lab`, à déclarer sur le compte
-GitLab. `main` est protégée : pas de force-push.
+dans la config locale du dépôt). `make gitlab-remote` crée la clé dédiée `~/.ssh/id_gitlab_lab`, dépose sa
+partie publique dans `inventories/lab/ssh_keys/` (à commiter) et règle le remote ; le rôle `gitlab_project`
+la déclare ensuite sur le compte GitLab. `main` est protégée : pas de force-push.
 
 **Pipeline** (`.gitlab-ci.yml`, exécuté par le Runner de `vm-molecule`) :
 
@@ -187,14 +214,28 @@ Les scanners sont installés dans `$HOME/ci-tools` du Runner (versions épinglé
 `scripts/ci_install_scanners.sh`). Règle Checkov ignorée : `CKV2_ANSIBLE_3` (« rescue obligatoire »), règle de
 style sans intérêt ici ; la raison est écrite dans `.checkov.yaml`.
 
+**Renovate** (mises à jour des versions épinglées). Chaque lundi à 04:00 UTC, une planification GitLab lance
+un pipeline qui ne contient que le job `renovate` : un conteneur Podman exécute Renovate, qui ouvre une Merge
+Request par dépendance dépassée. Cette Merge Request déclenche le pipeline complet (lint, scanners, Molecule),
+et rien n'est fusionné automatiquement. Il suit : les `requirements*.txt`, `requirements.yml`, les versions
+annotées `# renovate:` (Gitleaks, Grype, Syft, GitLab CE), Checkov et sa propre image (`renovate.json5`).
+Opengrep est volontairement exclu : son empreinte SHA-256 est épinglée à la main.
+Le jeton (utilisateur robot limité au projet, valable 1 an) est renouvelé en relançant le rôle `gitlab_renovate`
+quand il expire dans moins de 30 jours. Pour un passage immédiat : *Build → Pipeline schedules → Run* dans GitLab.
+
 ## 9. Ce qui reste à faire
 
-Le schéma du projet prévoit aussi ces outils, pas encore déployés :
+Tout ce qui est prévu au schéma du projet **reste au programme**. Ce qui n'est pas encore déployé est
+limité par les ressources de l'abonnement étudiant (6 vCPU, VMs de 2 à 4 Go), pas abandonné : il suffira de
+changer de taille de VM ou d'abonnement, tout est écrit pour s'installer par du code.
 
-1. OpenBao, DefectDojo, Renovate sur `vm-k3s-ci`.
-2. Semaphore (il n'est plus sur `vm-ansible` : 1 vCPU / 2 Go ne suffisent plus).
-3. ZAP (test dynamique) : il faut d'abord une application web à scanner.
-4. Pas de test Molecule pour `gitlab_ce` ni `gitlab_runner`.
+1. **DefectDojo** et **OpenBao** sur `vm-k3s-ci` : GitLab occupe déjà l'essentiel des 4 Go de cette VM. À
+   déployer avec une VM plus grande.
+2. **Semaphore** sur `vm-ansible` : il tenait sur la taille d'origine (2 vCPU / 4 Go) ; `vm-ansible` est passée
+   en 1 vCPU / 2 Go pour respecter le quota de 6 vCPU. À remettre avec plus de ressources.
+3. **ZAP** (test dynamique) : il faut d'abord une application web à scanner (prévue sur `vm-k3s-prod`).
+4. Tests Molecule pour `gitlab_ce`, `gitlab_runner`, `gitlab_project` et `gitlab_renovate` : ils exigent un
+   vrai GitLab, un conteneur de test ne suffit pas.
 5. La partie Windows du rôle de Yohann n'est testée par aucun test automatique.
 
 ## 10. Problèmes rencontrés
@@ -207,5 +248,9 @@ Le schéma du projet prévoit aussi ces outils, pas encore déployés :
 | SSH refusé après un changement de réseau | IP publique changée | `make lab-myip` |
 | Ansible : `unsupported locale setting` | Le client SSH envoie `LC_*=fr_FR.UTF-8`, absente de la VM | `base_debian` retire `AcceptEnv LC_*` de sshd |
 | Runner : enregistrement ignoré sans erreur | Le paquet crée un `config.toml` vide | Test sur la section `[[runners]]`, pas sur le fichier |
+| `generate_secrets.sh` s'arrêtait sans créer le fichier | `tr \| head` sous `pipefail` : SIGPIPE | Génération par `openssl rand \| tr \| cut` |
+| Renovate : `uninitialized constant ProjectAccessTokens` | Mauvais nom de classe GitLab | `ResourceAccessTokens::CreateService` |
+| Renovate local : « No renovate config file found » | Le mode local ne lit que les fichiers suivis par git | `git add` du fichier avant le test |
+| Renovate peut manquer de mémoire | `vm-molecule` : 2 Go, sans swap | Swap de 2 Go (rôle `gitlab_runner`), Node limité à 768 Mo |
 | Pipeline : `/ci-venv` introuvable | `$HOME` dans `variables:` est résolu à vide par GitLab | Défini dans le script (`scripts/ci_env.sh`) |
 | Push GitLab : « not allowed to force push » | `main` est protégée | Autoriser temporairement le force-push, puis rétablir |
