@@ -180,7 +180,24 @@
   become: true
   become_user: "{{ semaphore_user }}"
   block:
-    # "user add" échoue si le compte existe déjà : on traite ce cas comme "rien à faire"
+    # Le compte existe et le mot de passe est le bon si la connexion réussit : rien à faire
+    - name: Check whether the administrator can already log in
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ semaphore_port }}/api/auth/login"
+        method: POST
+        body_format: json
+        body:
+          auth: "{{ semaphore_admin_login }}"
+          password: "{{ semaphore_admin_password }}"
+        status_code: [204, 401]
+      register: semaphore_login
+      changed_when: false
+      no_log: true
+      become: false
+      tags: semaphore_admin
+
+    # Si le compte existe avec un autre mot de passe, "user add" échoue (compte déjà présent) : c'est voulu,
+    # une dérive de mot de passe doit se voir, pas se masquer. Réinitialisation : semaphore user change-by-login.
     - name: Add the administrator account
       ansible.builtin.command:
         argv:
@@ -199,10 +216,8 @@
           - --config
           - "{{ semaphore_config_dir }}/config.json"
       register: semaphore_admin
-      changed_when: semaphore_admin.rc == 0
-      failed_when:
-        - semaphore_admin.rc != 0
-        - "'exist' not in (semaphore_admin.stdout ~ semaphore_admin.stderr) | lower"
+      when: semaphore_login.status == 401
+      changed_when: true
       no_log: true  # le mot de passe est dans la ligne de commande
       tags: semaphore_admin
   tags: semaphore_admin
