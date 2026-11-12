@@ -117,6 +117,14 @@
 - name: Register the Runner
   become: true
   block:
+    # Le paquet crée un config.toml vide : on teste la présence d'un Runner, pas du fichier
+    - name: Check if a Runner is already registered
+      ansible.builtin.command: "grep -q '^\\[\\[runners\\]\\]' {{ gitlab_runner_config_dir }}/config.toml"
+      register: gitlab_runner_registered
+      changed_when: false
+      failed_when: false
+      tags: runner_register
+
     - name: Register the Runner on GitLab
       ansible.builtin.command: >-
         gitlab-runner register --non-interactive
@@ -125,8 +133,8 @@
         --executor {{ gitlab_runner_executor }}
         --description {{ gitlab_runner_description }}
         --tls-ca-file {{ gitlab_runner_ca_file }}
-      args:
-        creates: "{{ gitlab_runner_config_dir }}/config.toml"
+      when: gitlab_runner_registered.rc != 0
+      changed_when: true
       no_log: true  # le jeton d'authentification ne doit pas apparaître dans les logs
       notify: Restart GitLab Runner
       tags: runner_register
