@@ -18,6 +18,15 @@
       {{ semaphore_config_list.json | selectattr('name', 'equalto', semaphore_config_body.name) | list | first | default({}) }}
   no_log: "{{ semaphore_config_no_log }}"
 
+# Diagnostic : affiche la requête pour les seuls objets sans secret (jamais keys ni environment)
+- name: "Show the request body for diagnostics in {{ semaphore_config_path }}"
+  ansible.builtin.debug:
+    msg: "{{ semaphore_config_body | combine({'project_id': semaphore_config_project_id | int}) | to_json }}"
+  when:
+    - semaphore_config_path in semaphore_config_debug_paths
+    - semaphore_config_path not in ['keys', 'environment']
+    - semaphore_config_existing | length == 0
+
 - name: "Create the object in {{ semaphore_config_path }}"
   ansible.builtin.uri:
     url: "{{ semaphore_config_api }}/api/project/{{ semaphore_config_project_id }}/{{ semaphore_config_path }}"

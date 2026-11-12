@@ -36,3 +36,6 @@ semaphore_config_templates:
 # Masque les requêtes d'API dans les journaux (elles contiennent des clés privées et des secrets).
 # À passer à false uniquement pour diagnostiquer une erreur, puis à remettre.
 semaphore_config_no_log: true
+# Diagnostic : liste de chemins d'API dont la requête est affichée (ex: [repositories, inventory, templates]).
+# Jamais utilisé pour keys ni environment, qui contiennent des secrets.
+semaphore_config_debug_paths: []
