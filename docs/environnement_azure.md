@@ -236,14 +236,22 @@ Pour **changer un secret** : supprimer l'environnement `lab-secrets` dans Semaph
 
 **Survey** (formulaire demandé au lancement d'un modèle). Il se déclare dans `semaphore_config_templates`
 (`survey_vars` : `name`, `title`, `description`, `type` = `string`, `int`, `secret` ou `enum`, `required: true`,
-`values` pour une liste) ; les valeurs arrivent au playbook comme variables. Deux modèles en ont un :
+`values` pour une liste) ; les valeurs arrivent au playbook comme variables. Trois modèles en ont un :
 - « Splunk Universal Forwarder » : les 5 variables listées dans l'en-tête de son playbook
-  (`splunk_uf_admin_user`, `splunk_uf_admin_pass`, `octet3_hf`, `octet4_hf`, `index`) ;
+  (`splunk_uf_admin_user`, `splunk_uf_admin_pass`, `octet3_hf`, `octet4_hf`, `index`). **Il s'applique à tout
+  l'inventaire** (`hosts: all`), y compris les hôtes Windows s'il y en a ;
+- « Splunk Universal Forwarder (test sur vm-molecule) » : même playbook et même formulaire, mais avec
+  `arguments: ["--limit", "vm-molecule"]` : il ne touche que `vm-molecule`. C'est le modèle à utiliser pour
+  essayer le rôle avant de lancer le modèle complet ;
 - « Test du survey (sans effet) » : un champ de chaque type, joue `semaphore_survey_check_playbook.yml` qui
   vérifie la réception sans modifier aucune machine. Testé : valeurs valides acceptées et reçues avec le bon
   type (le secret n'est jamais affiché) ; un choix hors liste est refusé par Semaphore avant tout lancement.
 Particularités de l'API : les champs `secret` se passent dans le champ `secret` de la tâche, pas dans
-`environment` ; et l'API omet `required` quand il vaut `false` (n'écrire que `required: true`).
+`environment` ; l'API omet `required` quand il vaut `false` (n'écrire que `required: true`) ; les `arguments`
+d'un modèle (options d'`ansible-playbook`) se déclarent en liste dans le code mais l'API les stocke comme une
+**chaîne JSON**, et refuse une chaîne vide (le rôle envoie `null` quand il n'y en a pas). La limite a été
+vérifiée sur un modèle temporaire : avec `--limit vm-molecule` sur un playbook qui cible `vm-ansible`, Semaphore
+répond `skipping: no hosts matched`.
 
 **Renovate** (mises à jour des versions épinglées). Chaque lundi à 04:00 UTC, une planification GitLab lance
 un pipeline qui ne contient que le job `renovate` : un conteneur Podman exécute Renovate, qui ouvre une Merge
@@ -277,8 +285,9 @@ par `lab-up` : il faut les redimensionner (ou recréer le lab) pour passer au pr
 3. Tests Molecule pour `gitlab_ce`, `gitlab_runner`, `gitlab_project`, `gitlab_renovate`, `semaphore` et
    `semaphore_config` : ils exigent un vrai GitLab, systemd complet ou un Semaphore en marche, un conteneur de
    test simple ne suffit pas.
-4. Survey du modèle Splunk : déclaré et visible dans Semaphore, mais jamais lancé pour de vrai (il déploierait
-   sur toutes les machines). Seul le modèle de test du survey a été exécuté de bout en bout.
+4. Modèles Splunk : le survey et la limite à `vm-molecule` sont déclarés et visibles dans Semaphore, mais le
+   rôle n'a jamais été lancé depuis Semaphore (il installerait le Splunk UF sur `vm-molecule`). Seul le
+   modèle de test du survey a été exécuté de bout en bout.
 5. La partie Windows du rôle de Yohann n'est testée par aucun test automatique.
 
 ## 10. Problèmes rencontrés
@@ -292,6 +301,7 @@ par `lab-up` : il faut les redimensionner (ou recréer le lab) pour passer au pr
 | Ansible : `unsupported locale setting` | Le client SSH envoie `LC_*=fr_FR.UTF-8`, absente de la VM | `base_debian` retire `AcceptEnv LC_*` de sshd |
 | Runner : enregistrement ignoré sans erreur | Le paquet crée un `config.toml` vide | Test sur la section `[[runners]]`, pas sur le fichier |
 | `generate_secrets.sh` s'arrêtait sans créer le fichier | `tr \| head` sous `pipefail` : SIGPIPE | Génération par `openssl rand \| tr \| cut` |
+| API Semaphore : `400` en créant un modèle avec `arguments: ""` | L'API refuse une chaîne vide | Envoyer `null` (ou omettre le champ) |
 | Lancement d'une tâche : « survey variable ... is a secret and must be passed in the secret field » | Un champ `secret` ne passe pas par `environment` | Le passer dans le champ `secret` de la tâche |
 | Survey : mise à jour à chaque passage du rôle | L'API omet `required` quand il vaut `false` | N'écrire que `required: true` ; comparaison tolérante aux valeurs vides |
 | API Semaphore : `400 Bad Request` à la création du dépôt | Un identifiant passe en chaîne (`"7"`) dans un dictionnaire de `vars` | Corps retypé une fois (`*_id` en entier) dans `ensure.yml` |
