@@ -134,6 +134,17 @@
         mode: "0644"
       notify: Restart GitLab Runner
       tags: runner_trust
+
+    # /etc/gitlab-runner est réservé à root : les jobs (git, curl, conteneurs Podman) lisent le certificat ici
+    - name: Trust the GitLab certificate system-wide
+      ansible.builtin.copy:
+        content: "{{ gitlab_runner_cert.cert }}"
+        dest: "{{ gitlab_runner_system_ca_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Update the system CA certificates
+      tags: runner_trust
   tags: runner_config
 
 - name: Prepare Podman rootless for the Runner user

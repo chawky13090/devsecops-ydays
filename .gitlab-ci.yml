@@ -93,7 +93,7 @@ renovate:
     - |
       podman run --rm \
         --add-host "gitlab.lab:$(getent hosts gitlab.lab | cut -d' ' -f1)" \
-        -v /etc/gitlab-runner/certs/gitlab.crt:/ca.crt:ro \
+        -v /usr/local/share/ca-certificates/gitlab.lab.crt:/ca.crt:ro \
         -e NODE_EXTRA_CA_CERTS=/ca.crt -e GIT_SSL_CAINFO=/ca.crt \
         -e NODE_OPTIONS=--max-old-space-size=768 \
         -e RENOVATE_PLATFORM=gitlab -e RENOVATE_ENDPOINT=https://gitlab.lab/api/v4 \

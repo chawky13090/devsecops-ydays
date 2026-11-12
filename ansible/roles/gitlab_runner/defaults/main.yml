@@ -9,6 +9,8 @@ gitlab_runner_repo_suite: "{{ ansible_distribution_release }}"
 gitlab_runner_user: gitlab-runner
 gitlab_runner_config_dir: /etc/gitlab-runner
 gitlab_runner_ca_file: /etc/gitlab-runner/certs/gitlab.crt
+# Copie lisible par les jobs (utilisateur gitlab-runner) : /etc/gitlab-runner est réservé à root
+gitlab_runner_system_ca_file: "/usr/local/share/ca-certificates/{{ gitlab_runner_server_hostname | default('gitlab.lab') }}.crt"
 gitlab_runner_executor: shell
 gitlab_runner_concurrent: 1
 gitlab_runner_description: "{{ inventory_hostname }}"
