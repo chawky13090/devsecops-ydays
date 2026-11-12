@@ -1,0 +1,23 @@
+---
+- name: Check mandatory variables are provided
+  ansible.builtin.assert:
+    that:
+      - gitlab_project_name | length > 0
+      - gitlab_project_namespace | length > 0
+    fail_msg: "Missing variables gitlab_project_name / gitlab_project_namespace."
+  tags: gitlab_project_var_check
+
+- name: Configure the GitLab project
+  become: true
+  block:
+    - name: Create the project and declare the SSH keys
+      ansible.builtin.command:
+        argv:
+          - gitlab-rails
+          - runner
+          - "{{ lookup('ansible.builtin.template', 'gitlab_project.rb.j2') }}"
+      register: gitlab_project_result
+      changed_when: "'RESULT=changed' in gitlab_project_result.stdout"
+      failed_when: "'RESULT=' not in gitlab_project_result.stdout"
+      tags: gitlab_project_config
+  tags: gitlab_project_install

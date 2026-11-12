@@ -1,0 +1,12 @@
+---
+# Valeurs techniques : projet GitLab qui héberge ce dépôt
+gitlab_project_owner: root
+gitlab_project_namespace: root
+gitlab_project_name: devsecops
+# 0 = privé, 10 = interne, 20 = public
+gitlab_project_visibility_level: 0
+# Clés SSH publiques à déclarer sur le compte propriétaire (accès git push, voir scripts/setup_gitlab_remote.sh)
+# Liste de {title: "...", key: "ssh-ed25519 AAAA..."}. Seules des clés PUBLIQUES.
+gitlab_project_ssh_keys: []
+# Ou un dossier de fichiers *.pub (le nom du fichier sert de titre), lu sur la machine qui lance Ansible
+gitlab_project_ssh_keys_dir: ""

@@ -16,6 +16,45 @@
     fail_msg: "Unsupported host: the role needs Debian with systemd."
   tags: os_check
 
+- name: Add a swap file for the heavy jobs
+  become: true
+  block:
+    - name: Create the swap file
+      ansible.builtin.command: "fallocate -l {{ gitlab_runner_swap_size_mb }}M {{ gitlab_runner_swap_file }}"
+      args:
+        creates: "{{ gitlab_runner_swap_file }}"
+      tags: runner_swap
+
+    - name: Restrict the swap file permissions
+      ansible.builtin.file:
+        path: "{{ gitlab_runner_swap_file }}"
+        owner: root
+        group: root
+        mode: "0600"
+      tags: runner_swap
+
+    - name: Format the swap file
+      ansible.builtin.command: "mkswap {{ gitlab_runner_swap_file }}"
+      when: ansible_swaptotal_mb | int < 1024
+      changed_when: true
+      tags: runner_swap
+
+    - name: Enable the swap file at boot
+      ansible.posix.mount:
+        src: "{{ gitlab_runner_swap_file }}"
+        path: none
+        fstype: swap
+        opts: sw
+        state: present
+      tags: runner_swap
+
+    - name: Activate the swap
+      ansible.builtin.command: "swapon {{ gitlab_runner_swap_file }}"
+      when: ansible_swaptotal_mb | int < 1024
+      changed_when: true
+      tags: runner_swap
+  tags: runner_config
+
 - name: Install GitLab Runner
   become: true
   block:

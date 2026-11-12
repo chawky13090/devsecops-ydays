@@ -1,0 +1,12 @@
+---
+# Valeurs techniques : accès de Renovate au projet GitLab et planification de son passage
+gitlab_renovate_owner: root
+gitlab_renovate_project: root/devsecops
+gitlab_renovate_branch: main
+gitlab_renovate_variable: RENOVATE_TOKEN
+gitlab_renovate_token_name: renovate
+# Le jeton est renouvelé automatiquement (au prochain passage du rôle) quand il expire dans moins de N jours
+gitlab_renovate_token_validity_days: 365
+gitlab_renovate_token_renew_before_days: 30
+gitlab_renovate_schedule_description: "Renovate (hebdomadaire)"
+gitlab_renovate_schedule_cron: "0 4 * * 1"   # lundi 04:00 UTC

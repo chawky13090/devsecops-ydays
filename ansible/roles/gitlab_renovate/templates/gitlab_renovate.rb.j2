@@ -1,0 +1,35 @@
+# {{ ansible_managed }}
+# Exécuté par "gitlab-rails runner". Le jeton ne sort jamais de GitLab : il est écrit directement dans la
+# variable CI/CD masquée, rien n'est affiché.
+user = User.find_by_username({{ gitlab_renovate_owner | to_json }})
+project = Project.find_by_full_path({{ gitlab_renovate_project | to_json }})
+abort("ERREUR: utilisateur ou projet introuvable") if user.nil? || project.nil?
+changed = false
+
+# 1) Jeton d'accès du projet (utilisateur robot limité à ce projet), créé ou renouvelé s'il expire bientôt
+valid = PersonalAccessToken.active.where(name: {{ gitlab_renovate_token_name | to_json }})
+                           .where("expires_at > ?", {{ gitlab_renovate_token_renew_before_days }}.days.from_now).exists?
+variable = project.variables.find_by(key: {{ gitlab_renovate_variable | to_json }})
+if !valid || variable.nil?
+  response = ProjectAccessTokens::CreateService.new(user, project,
+    name: {{ gitlab_renovate_token_name | to_json }}, scopes: [:api, :write_repository],
+    access_level: Gitlab::Access::MAINTAINER, expires_at: {{ gitlab_renovate_token_validity_days }}.days.from_now.to_date).execute
+  abort("ERREUR création du jeton: #{response.message}") unless response.success?
+  value = response.payload[:access_token].token
+  if variable
+    variable.update!(value: value)
+  else
+    project.variables.create!(key: {{ gitlab_renovate_variable | to_json }}, value: value, masked: true, protected: false)
+  end
+  changed = true
+end
+
+# 2) Planification hebdomadaire du pipeline qui lance Renovate
+unless project.pipeline_schedules.exists?(description: {{ gitlab_renovate_schedule_description | to_json }})
+  project.pipeline_schedules.create!(description: {{ gitlab_renovate_schedule_description | to_json }},
+    ref: {{ gitlab_renovate_branch | to_json }}, cron: {{ gitlab_renovate_schedule_cron | to_json }},
+    cron_timezone: "UTC", active: true, owner: user)
+  changed = true
+end
+
+puts changed ? "RESULT=changed" : "RESULT=ok"

@@ -1,0 +1,23 @@
+---
+- name: Check mandatory variables are provided
+  ansible.builtin.assert:
+    that:
+      - gitlab_renovate_project is match('^[^/]+/[^/]+$')
+      - gitlab_renovate_token_validity_days | int > gitlab_renovate_token_renew_before_days | int
+    fail_msg: "Invalid variables: project must be 'namespace/name' and the token validity must exceed the renewal margin."
+  tags: gitlab_renovate_var_check
+
+- name: Configure Renovate on GitLab
+  become: true
+  block:
+    - name: Create the access token, the CI variable and the weekly schedule
+      ansible.builtin.command:
+        argv:
+          - gitlab-rails
+          - runner
+          - "{{ lookup('ansible.builtin.template', 'gitlab_renovate.rb.j2') }}"
+      register: gitlab_renovate_result
+      changed_when: "'RESULT=changed' in gitlab_renovate_result.stdout"
+      failed_when: "'RESULT=' not in gitlab_renovate_result.stdout"
+      tags: gitlab_renovate_config
+  tags: gitlab_renovate_install

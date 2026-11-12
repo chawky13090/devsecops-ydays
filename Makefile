@@ -16,7 +16,7 @@ GH_REPO   ?= chawky13090/devsecops-ydays
 
 export PATH := $(abspath $(BIN)):$(PATH)
 
-.PHONY: help venv lint test lab-up lab-stop lab-start lab-status lab-down lab-myip controller ssh deploy tunnel
+.PHONY: help venv lint test lab-up lab-stop lab-start lab-status lab-down lab-myip controller secrets gitlab-remote ssh deploy tunnel
 
 help: ## Liste les commandes
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
@@ -56,11 +56,20 @@ controller: ## (une fois, depuis ton poste) Prépare le poste de pilotage vm-ans
 	scripts/register_deploy_key.sh $(INV_PROV) $(GH_REPO)
 	$(BIN)/ansible-playbook -i $(INV_PROV) playbooks/ansible_controller_deploy_playbook.yml
 
+secrets: ## (ton poste) Génère les secrets s'ils n'existent pas, puis les copie sur vm-ansible
+	scripts/generate_secrets.sh
+	ssh -i $(SSH_KEY) ansible-user@$$(sed -n '/vm-ansible:/{n;s/.*ansible_host: //p}' $(INV_PROV)) 'mkdir -p -m 700 devsecops/.secrets'
+	scp -i $(SSH_KEY) .secrets/lab.secrets.yml ansible-user@$$(sed -n '/vm-ansible:/{n;s/.*ansible_host: //p}' $(INV_PROV)):devsecops/.secrets/
+
+gitlab-remote: ## (ton poste) Clé SSH + remote "gitlab" pour pousser vers le GitLab du lab
+	scripts/setup_gitlab_remote.sh
+
 ssh: ## Te connecte au poste de pilotage (vm-ansible)
 	ssh -i $(SSH_KEY) -t ansible-user@$$(sed -n '/vm-ansible:/{n;s/.*ansible_host: //p}' $(INV_PROV)) 'cd devsecops && exec bash -l'
 
-deploy: ## (sur vm-ansible) Déploie tout : socle, Molecule/Podman, K3s
-	$(BIN)/ansible-playbook playbooks/site_playbook.yml
+deploy: ## (sur vm-ansible) Déploie tout : socle, Molecule/Podman, K3s, GitLab, Runner, Renovate
+	@test -f .secrets/lab.secrets.yml || { echo "Secrets absents : lance 'make secrets' depuis ton poste"; exit 1; }
+	$(BIN)/ansible-playbook playbooks/site_playbook.yml -e @.secrets/lab.secrets.yml
 
 tunnel: ## Tunnel SSH vers vm-k3s-ci : https://localhost:8443
 	ssh -i $(SSH_KEY) -N -L 8443:10.104.1.30:443 ansible-user@$$(sed -n '/vm-ansible:/{n;s/.*ansible_host: //p}' $(INV_PROV))

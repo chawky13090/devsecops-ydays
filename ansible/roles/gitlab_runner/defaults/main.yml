@@ -15,3 +15,6 @@ gitlab_runner_description: "{{ inventory_hostname }}"
 gitlab_runner_tags: "podman,molecule"
 # Jobs Podman rootless : plage d'UID dédiée à l'utilisateur du Runner
 gitlab_runner_subid_range: "200000-265535"
+# Petite VM (2 Go, sans swap) : un fichier d'échange évite que le noyau tue un job gourmand (ex: Renovate)
+gitlab_runner_swap_file: /swapfile
+gitlab_runner_swap_size_mb: 2048

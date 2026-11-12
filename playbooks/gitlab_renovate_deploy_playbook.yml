@@ -1,0 +1,9 @@
+---
+# Donne à Renovate son jeton (variable CI masquée) et sa planification hebdomadaire sur GitLab.
+# Idempotent : relancer le playbook renouvelle le jeton s'il expire bientôt.
+- name: Configure Renovate on GitLab
+  hosts: gitlab
+  remote_user: ansible-user
+  become: false
+  roles:
+    - gitlab_renovate

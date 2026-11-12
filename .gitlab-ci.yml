@@ -5,6 +5,7 @@ stages:
   - lint
   - security
   - test
+  - maintenance
 
 default:
   tags:
@@ -14,7 +15,14 @@ default:
 variables:
   UF_ROLE: ansible/roles/splunk_universalforwarder
 
+# Les pipelines planifiés (hebdomadaires) ne lancent que Renovate : sur vm-molecule (2 Go de RAM),
+# il ne doit pas tourner en même temps que les autres jobs.
+.hors_planification:
+  rules:
+    - if: $CI_PIPELINE_SOURCE != "schedule"
+
 lint:
+  extends: .hors_planification
   stage: lint
   script:
     - source scripts/ci_env.sh
@@ -24,6 +32,7 @@ lint:
 # --- Sécurité : les 4 scanners tournent en parallèle, un résultat bloque le pipeline ---
 
 gitleaks:
+  extends: .hors_planification
   stage: security
   needs: []
   variables:
@@ -33,6 +42,7 @@ gitleaks:
     - $HOME/ci-tools/bin/gitleaks git . --redact --no-banner
 
 opengrep:
+  extends: .hors_planification
   stage: security
   needs: []
   script:
@@ -40,6 +50,7 @@ opengrep:
     - $HOME/ci-tools/bin/opengrep scan --config auto --error --quiet .
 
 checkov:
+  extends: .hors_planification
   stage: security
   needs: []
   script:
@@ -49,6 +60,7 @@ checkov:
     - "$HOME/ci-venv-checkov/bin/checkov --config-file .checkov.yaml -d ."
 
 sbom_vulnerabilities:
+  extends: .hors_planification
   stage: security
   needs: []
   script:
@@ -62,9 +74,30 @@ sbom_vulnerabilities:
     when: always
 
 molecule_uf:
+  extends: .hors_planification
   stage: test
   needs: [lint]
   script:
     - source scripts/ci_env.sh
     - export XDG_RUNTIME_DIR="/run/user/$(id -u)"
     - cd "$UF_ROLE" && molecule test -s podman
+
+# --- Maintenance : Renovate propose une Merge Request quand une version épinglée est dépassée ---
+# Configuration : renovate.json5. Jeton RENOVATE_TOKEN et planification créés par le rôle gitlab_renovate.
+# Le conteneur résout gitlab.lab comme le Runner (entrée /etc/hosts) et fait confiance à son certificat.
+renovate:
+  stage: maintenance
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+  script:
+    - |
+      podman run --rm \
+        --add-host "gitlab.lab:$(getent hosts gitlab.lab | cut -d' ' -f1)" \
+        -v /etc/gitlab-runner/certs/gitlab.crt:/ca.crt:ro \
+        -e NODE_EXTRA_CA_CERTS=/ca.crt -e GIT_SSL_CAINFO=/ca.crt \
+        -e NODE_OPTIONS=--max-old-space-size=768 \
+        -e RENOVATE_PLATFORM=gitlab -e RENOVATE_ENDPOINT=https://gitlab.lab/api/v4 \
+        -e RENOVATE_TOKEN -e "RENOVATE_REPOSITORIES=$CI_PROJECT_PATH" \
+        -e RENOVATE_GIT_AUTHOR="Renovate <renovate@gitlab.lab>" \
+        -e RENOVATE_ONBOARDING=false -e RENOVATE_REQUIRE_CONFIG=required \
+        ghcr.io/renovatebot/renovate:44.236.2

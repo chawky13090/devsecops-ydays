@@ -1,8 +1,18 @@
 ---
-# Ordre de déploiement de tout l'environnement : socle, outils de test, clusters
+# Ordre de déploiement de tout l'environnement : socle, outils de test, clusters, puis la chaîne CI/CD.
+# Variables attendues : .secrets/lab.secrets.yml (voir scripts/generate_secrets.sh), passé par "make deploy".
 - name: Base
   ansible.builtin.import_playbook: base_debian_deploy_playbook.yml
 - name: Test tools
   ansible.builtin.import_playbook: podman_molecule_deploy_playbook.yml
 - name: Clusters
   ansible.builtin.import_playbook: k3s_deploy_playbook.yml
+# CI/CD : GitLab d'abord, puis son projet, puis le Runner (qui a besoin du projet) et enfin Renovate
+- name: GitLab CE
+  ansible.builtin.import_playbook: gitlab_ce_deploy_playbook.yml
+- name: GitLab project
+  ansible.builtin.import_playbook: gitlab_project_deploy_playbook.yml
+- name: GitLab Runner
+  ansible.builtin.import_playbook: gitlab_runner_deploy_playbook.yml
+- name: Renovate
+  ansible.builtin.import_playbook: gitlab_renovate_deploy_playbook.yml

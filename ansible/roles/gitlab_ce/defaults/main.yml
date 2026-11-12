@@ -1,5 +1,6 @@
 ---
 # Valeurs techniques : version de GitLab CE (paquet Omnibus, dépôt officiel packages.gitlab.com)
+# renovate: datasource=docker depName=gitlab/gitlab-ce
 gitlab_ce_version: "19.5.5-ce.0"
 gitlab_ce_repo_url: "https://packages.gitlab.com/gitlab/gitlab-ce/debian/"
 gitlab_ce_key_url: "https://packages.gitlab.com/gitlab/gitlab-ce/gpgkey"

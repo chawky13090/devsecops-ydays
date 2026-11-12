@@ -1,0 +1,11 @@
+---
+# Crée le projet GitLab de ce dépôt et déclare les clés SSH des postes autorisés à pousser.
+# Les clés publiques sont les fichiers versionnés dans inventories/lab/ssh_keys/ (jamais de clé privée).
+- name: Configure the GitLab project
+  hosts: gitlab
+  remote_user: ansible-user
+  become: false
+  vars:
+    gitlab_project_ssh_keys_dir: "{{ playbook_dir }}/../inventories/lab/ssh_keys"
+  roles:
+    - gitlab_project

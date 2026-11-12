@@ -1,0 +1,16 @@
+---
+galaxy_info:
+  role_name: gitlab_renovate
+  namespace: ydays
+  author: Équipe DevSecOps
+  description: Give Renovate its project access token, its masked CI variable and a weekly pipeline schedule on GitLab CE
+  license: MIT
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - gitlab
+
+dependencies: []

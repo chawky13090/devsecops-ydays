@@ -4,11 +4,15 @@
 # Usage : ci_install_scanners.sh gitleaks|grype|syft|opengrep ...
 set -euo pipefail
 
+# renovate: datasource=github-releases depName=gitleaks/gitleaks extractVersion=^v(?<version>.+)$
 GITLEAKS_VERSION="8.30.1"
+# renovate: datasource=github-releases depName=anchore/grype extractVersion=^v(?<version>.+)$
 GRYPE_VERSION="0.121.3"
+# renovate: datasource=github-releases depName=anchore/syft extractVersion=^v(?<version>.+)$
 SYFT_VERSION="1.57.1"
 OPENGREP_VERSION="1.33.1"
-# Opengrep ne publie pas de fichier de checksums : empreinte épinglée à la main
+# Opengrep ne publie pas de fichier de checksums : empreinte épinglée à la main.
+# Volontairement NON suivi par Renovate : changer la version exige de recalculer OPENGREP_SHA256 (sha256sum du binaire).
 OPENGREP_SHA256="46e8133cc490f9f50518061590ce2f6be5a08afaeda034471c0ceda4b3899808"
 
 TOOLS="${CI_TOOLS:-$HOME/ci-tools}"

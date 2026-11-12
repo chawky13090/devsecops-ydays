@@ -1,0 +1,51 @@
+// Configuration de Renovate : propose des Merge Requests quand une version épinglée est dépassée.
+// Lancé chaque semaine par une planification GitLab (job "renovate" de .gitlab-ci.yml).
+// Chaque Merge Request déclenche le pipeline complet (lint, scanners, Molecule) : rien n'est fusionné
+// sans validation, et aucune fusion automatique n'est activée.
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["config:recommended"],
+  // Seulement ce qui est utile ici : dépendances Python, collections Ansible et nos versions annotées
+  enabledManagers: ["pip_requirements", "ansible-galaxy", "custom.regex"],
+  prConcurrentLimit: 5,
+  labels: ["dependances"],
+  // Gestionnaires intégrés : requirements*.txt (pip) et requirements.yml (collections Ansible).
+  // Gestionnaire personnalisé : versions épinglées dans nos scripts, repérées par un commentaire "# renovate:".
+  customManagers: [
+    {
+      customType: "regex",
+      description: "Versions annotées par un commentaire # renovate: (scanners, GitLab CE)",
+      managerFilePatterns: ["/^scripts/ci_install_scanners\\.sh$/", "/^ansible/roles/.+/defaults/main\\.yml$/"],
+      matchStrings: [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\n[A-Za-z_]+(?:: ?|=)\"(?<currentValue>[^\"]+)\"",
+      ],
+    },
+    {
+      customType: "regex",
+      description: "Version de Checkov et image de Renovate épinglées dans le pipeline",
+      managerFilePatterns: ["/^\\.gitlab-ci\\.yml$/"],
+      matchStrings: [
+        "checkov==(?<currentValue>[0-9.]+)",
+      ],
+      datasourceTemplate: "pypi",
+      depNameTemplate: "checkov",
+    },
+    {
+      customType: "regex",
+      description: "Image de Renovate (il se met à jour lui-même)",
+      managerFilePatterns: ["/^\\.gitlab-ci\\.yml$/"],
+      matchStrings: [
+        "ghcr\\.io/renovatebot/renovate:(?<currentValue>[0-9.]+)",
+      ],
+      datasourceTemplate: "docker",
+      depNameTemplate: "ghcr.io/renovatebot/renovate",
+    },
+  ],
+  packageRules: [
+    {
+      // Une montée de version de GitLab demande un chemin de mise à jour précis : revue manuelle
+      matchDepNames: ["gitlab/gitlab-ce"],
+      labels: ["dependances", "gitlab-a-verifier-a-la-main"],
+    },
+  ],
+}

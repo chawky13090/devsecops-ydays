@@ -1,0 +1,36 @@
+# {{ ansible_managed }}
+# Exécuté par "gitlab-rails runner" : crée le projet et déclare les clés SSH, sans rien recréer s'ils existent.
+user = User.find_by_username({{ gitlab_project_owner | to_json }})
+abort("ERREUR: utilisateur introuvable") if user.nil?
+changed = false
+
+path = {{ (gitlab_project_namespace + '/' + gitlab_project_name) | to_json }}
+if Project.find_by_full_path(path).nil?
+  project = Projects::CreateService.new(user, name: {{ gitlab_project_name | to_json }}, path: {{ gitlab_project_name | to_json }},
+                                        visibility_level: {{ gitlab_project_visibility_level }}, initialize_with_readme: false).execute
+  abort("ERREUR création du projet: #{project.errors.full_messages.inspect}") unless project.persisted?
+  changed = true
+end
+
+org = user.respond_to?(:organization) && user.organization ? user.organization : Organizations::Organization.first
+[
+{% for k in gitlab_project_ssh_keys %}
+  [{{ k.title | to_json }}, {{ k.key | to_json }}],
+{% endfor %}
+{% if gitlab_project_ssh_keys_dir | length > 0 %}
+{% for f in lookup('ansible.builtin.fileglob', gitlab_project_ssh_keys_dir + '/*.pub', wantlist=True) | sort %}
+  [{{ (f | basename | regex_replace('\\.pub$', '')) | to_json }}, {{ lookup('ansible.builtin.file', f) | trim | to_json }}],
+{% endfor %}
+{% endif %}
+].each do |title, material|
+  # Garde-fou : uniquement des clés PUBLIQUES
+  abort("ERREUR: #{title} n'est pas une clé publique ssh-ed25519/ssh-rsa") unless material =~ /\Assh-(ed25519|rsa) / && !material.include?("PRIVATE")
+  # Identité d'une clé : son type + son contenu (le commentaire final n'a pas d'importance)
+  id = material.split[0, 2].join(" ")
+  next if user.keys.any? { |existing| existing.key.split[0, 2].join(" ") == id }
+  key = Key.new(user: user, title: title, key: material, organization: org)
+  abort("ERREUR clé #{title}: #{key.errors.full_messages.inspect}") unless key.save
+  changed = true
+end
+
+puts changed ? "RESULT=changed" : "RESULT=ok"
