@@ -16,7 +16,7 @@ GH_REPO   ?= chawky13090/devsecops-ydays
 
 export PATH := $(abspath $(BIN)):$(PATH)
 
-.PHONY: help venv lint test lab-up lab-stop lab-start lab-status lab-down lab-myip controller secrets gitlab-remote ssh deploy tunnel
+.PHONY: help venv lint test lab-up lab-stop lab-start lab-status lab-down lab-myip controller secrets gitlab-remote ssh deploy tunnel tunnel-semaphore
 
 help: ## Liste les commandes
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
@@ -70,6 +70,9 @@ ssh: ## Te connecte au poste de pilotage (vm-ansible)
 deploy: ## (sur vm-ansible) Déploie tout : socle, Molecule/Podman, K3s, GitLab, Runner, Renovate
 	@test -f .secrets/lab.secrets.yml || { echo "Secrets absents : lance 'make secrets' depuis ton poste"; exit 1; }
 	$(BIN)/ansible-playbook playbooks/site_playbook.yml -e @.secrets/lab.secrets.yml
+
+tunnel-semaphore: ## Tunnel SSH vers Semaphore (vm-ansible) : http://localhost:3000
+	ssh -i $(SSH_KEY) -N -L 3000:127.0.0.1:3000 ansible-user@$$(sed -n '/vm-ansible:/{n;s/.*ansible_host: //p}' $(INV_PROV))
 
 tunnel: ## Tunnel SSH vers vm-k3s-ci : https://localhost:8443
 	ssh -i $(SSH_KEY) -N -L 8443:10.104.1.30:443 ansible-user@$$(sed -n '/vm-ansible:/{n;s/.*ansible_host: //p}' $(INV_PROV))

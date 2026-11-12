@@ -7,6 +7,8 @@
   ansible.builtin.import_playbook: podman_molecule_deploy_playbook.yml
 - name: Clusters
   ansible.builtin.import_playbook: k3s_deploy_playbook.yml
+- name: Semaphore
+  ansible.builtin.import_playbook: semaphore_deploy_playbook.yml
 # CI/CD : GitLab d'abord, puis son projet, puis le Runner (qui a besoin du projet) et enfin Renovate
 - name: GitLab CE
   ansible.builtin.import_playbook: gitlab_ce_deploy_playbook.yml

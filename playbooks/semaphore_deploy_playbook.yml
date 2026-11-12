@@ -1,0 +1,12 @@
+---
+# Installe Semaphore sur le poste de pilotage (vm-ansible). Il n'écoute que sur 127.0.0.1 : accès par
+# tunnel SSH, voir "make tunnel-semaphore" puis http://localhost:3000.
+- name: Install Semaphore (Ansible web interface)
+  hosts: controleur
+  remote_user: ansible-user
+  become: false
+  vars:
+    # Variable du fichier de secrets (.secrets/lab.secrets.yml), traduite en variable du rôle
+    semaphore_admin_password: "{{ semaphore_admin_pass }}"
+  roles:
+    - semaphore

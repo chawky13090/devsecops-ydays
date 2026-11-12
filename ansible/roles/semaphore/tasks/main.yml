@@ -1,0 +1,208 @@
+---
+- name: Check mandatory variables are provided
+  ansible.builtin.assert:
+    that:
+      - semaphore_admin_password is defined and semaphore_admin_password | length >= 12
+      - semaphore_listen_address in ['127.0.0.1', 'localhost']
+    fail_msg: >-
+      Missing or invalid variables: semaphore_admin_password (12 characters minimum, from the secrets file)
+      and a listen address restricted to localhost (access goes through an SSH tunnel).
+  tags: semaphore_var_check
+
+- name: Check the OS is supported (Debian x86_64 with systemd)
+  ansible.builtin.assert:
+    that:
+      - ansible_distribution == "Debian"
+      - ansible_architecture == "x86_64"
+      - ansible_service_mgr == "systemd"
+    fail_msg: "Unsupported host: the role needs Debian x86_64 with systemd."
+  tags: os_check
+
+- name: Install Semaphore
+  become: true
+  block:
+    # Le fichier de checksums publié avec la version est la référence : un paquet altéré est refusé
+    - name: Download the Semaphore package
+      ansible.builtin.get_url:
+        url: "{{ semaphore_release_url }}/{{ semaphore_deb }}"
+        dest: "/var/cache/{{ semaphore_deb }}"
+        checksum: "sha256:{{ semaphore_release_url }}/{{ semaphore_checksums }}"
+        owner: root
+        group: root
+        mode: "0644"
+      tags: semaphore_package
+
+    - name: Install the Semaphore package
+      ansible.builtin.apt:
+        deb: "/var/cache/{{ semaphore_deb }}"
+        state: present
+      notify: Restart Semaphore
+      tags: semaphore_package
+  tags: semaphore_install
+
+- name: Configure Semaphore
+  become: true
+  block:
+    - name: Create the Semaphore directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: "{{ semaphore_user }}"
+        group: "{{ semaphore_user }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: "{{ semaphore_config_dir }}", mode: "0750" }
+        - { path: "{{ semaphore_data_dir }}", mode: "0750" }
+        - { path: "{{ semaphore_data_dir }}/tmp", mode: "0750" }
+      tags: semaphore_conf
+
+    # Clés de chiffrement générées UNE fois puis conservées : les régénérer rendrait illisibles les
+    # sessions et les clés d'accès déjà enregistrées dans Semaphore.
+    - name: Generate the encryption keys once
+      ansible.builtin.shell:
+        cmd: "set -o pipefail && umask 077 && openssl rand -base64 32 > {{ semaphore_config_dir }}/{{ item }}.key"
+        creates: "{{ semaphore_config_dir }}/{{ item }}.key"
+        executable: /bin/bash
+      loop:
+        - cookie_hash
+        - cookie_encryption
+        - access_key_encryption
+      tags: semaphore_conf
+
+    - name: Restrict the encryption keys to the service user
+      ansible.builtin.file:
+        path: "{{ semaphore_config_dir }}/{{ item }}.key"
+        owner: "{{ semaphore_user }}"
+        group: "{{ semaphore_user }}"
+        mode: "0600"
+      loop:
+        - cookie_hash
+        - cookie_encryption
+        - access_key_encryption
+      tags: semaphore_conf
+
+    - name: Read the encryption keys
+      ansible.builtin.slurp:
+        src: "{{ semaphore_config_dir }}/{{ item }}.key"
+      loop:
+        - cookie_hash
+        - cookie_encryption
+        - access_key_encryption
+      register: semaphore_keys
+      no_log: true
+      tags: semaphore_conf
+
+    - name: Set the Semaphore config
+      ansible.builtin.copy:
+        content: "{{ semaphore_config | to_nice_json }}"
+        dest: "{{ semaphore_config_dir }}/config.json"
+        owner: "{{ semaphore_user }}"
+        group: "{{ semaphore_user }}"
+        mode: "0600"
+      vars:
+        semaphore_config:
+          dialect: sqlite
+          sqlite:
+            host: "{{ semaphore_data_dir }}/semaphore.sqlite"
+          interface: "{{ semaphore_listen_address }}"
+          port: ":{{ semaphore_port }}"
+          tmp_path: "{{ semaphore_data_dir }}/tmp"
+          web_host: "{{ semaphore_web_root }}"
+          cookie_hash: "{{ semaphore_keys.results[0].content | b64decode | trim }}"
+          cookie_encryption: "{{ semaphore_keys.results[1].content | b64decode | trim }}"
+          access_key_encryption: "{{ semaphore_keys.results[2].content | b64decode | trim }}"
+          email_alert: false
+          telegram_alert: false
+          ldap_enable: false
+      diff: false  # ne pas afficher les clés
+      no_log: true
+      notify: Restart Semaphore
+      tags: semaphore_conf
+
+    - name: Set the Semaphore service
+      ansible.builtin.template:
+        src: semaphore.service.j2
+        dest: /etc/systemd/system/semaphore.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload systemd for Semaphore
+        - Restart Semaphore
+      tags: semaphore_conf
+  tags: semaphore_config
+
+- name: Start Semaphore
+  become: true
+  block:
+    - name: Apply pending changes before starting
+      ansible.builtin.meta: flush_handlers
+      tags: semaphore_start
+
+    - name: Enable and start the Semaphore service
+      ansible.builtin.systemd_service:
+        name: semaphore
+        enabled: true
+        state: started
+        daemon_reload: true
+      tags: semaphore_start
+  tags: semaphore_start
+
+- name: Check Semaphore answers
+  block:
+    - name: Check the Semaphore API answers on localhost
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ semaphore_port }}/api/ping"
+        return_content: true
+      register: semaphore_ping
+      until: semaphore_ping.status == 200
+      retries: 15
+      delay: 4
+      tags: semaphore_status_check
+
+    # Le service ne doit jamais écouter ailleurs que sur la boucle locale
+    - name: Read the listening sockets of Semaphore
+      ansible.builtin.command: "ss -Hltn sport = :{{ semaphore_port }}"
+      register: semaphore_sockets
+      changed_when: false
+      tags: semaphore_status_check
+
+    - name: Check Semaphore listens on localhost only
+      ansible.builtin.assert:
+        that:
+          - semaphore_sockets.stdout_lines | length > 0
+          - semaphore_sockets.stdout_lines | reject('search', '127\\.0\\.0\\.1:' ~ semaphore_port) | list | length == 0
+        fail_msg: "Semaphore listens on an interface other than 127.0.0.1: {{ semaphore_sockets.stdout }}"
+      tags: semaphore_status_check
+  tags: semaphore_status_check
+
+- name: Create the Semaphore administrator
+  become: true
+  become_user: "{{ semaphore_user }}"
+  block:
+    # "user add" échoue si le compte existe déjà : on traite ce cas comme "rien à faire"
+    - name: Add the administrator account
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/semaphore
+          - user
+          - add
+          - --admin
+          - --login
+          - "{{ semaphore_admin_login }}"
+          - --name
+          - "{{ semaphore_admin_name }}"
+          - --email
+          - "{{ semaphore_admin_email }}"
+          - --password
+          - "{{ semaphore_admin_password }}"
+          - --config
+          - "{{ semaphore_config_dir }}/config.json"
+      register: semaphore_admin
+      changed_when: semaphore_admin.rc == 0
+      failed_when:
+        - semaphore_admin.rc != 0
+        - "'exist' not in (semaphore_admin.stdout ~ semaphore_admin.stderr) | lower"
+      no_log: true  # le mot de passe est dans la ligne de commande
+      tags: semaphore_admin
+  tags: semaphore_admin

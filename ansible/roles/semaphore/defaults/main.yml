@@ -1,0 +1,19 @@
+---
+# Valeurs techniques : Semaphore (interface web pour lancer les playbooks), édition communautaire
+# renovate: datasource=github-releases depName=semaphoreui/semaphore extractVersion=^v(?<version>.+)$
+semaphore_version: "2.20.23"
+semaphore_release_url: "https://github.com/semaphoreui/semaphore/releases/download/v{{ semaphore_version }}"
+semaphore_deb: "semaphore_community_{{ semaphore_version }}_linux_amd64.deb"
+semaphore_checksums: "semaphore_community_{{ semaphore_version }}_checksums.txt"
+# Semaphore lance ansible-playbook : il tourne sous l'utilisateur qui possède déjà l'environnement Ansible
+# (venv, dépôt cloné). Le service n'écoute que sur la boucle locale : accès par tunnel SSH (make tunnel-semaphore).
+semaphore_user: ansible-user
+semaphore_venv_bin: /home/ansible-user/.venv/bin
+semaphore_listen_address: 127.0.0.1
+semaphore_port: 3000
+semaphore_web_root: "http://localhost:3000"
+semaphore_config_dir: /etc/semaphore
+semaphore_data_dir: /var/lib/semaphore
+semaphore_admin_login: admin
+semaphore_admin_name: Administrateur
+semaphore_admin_email: admin@semaphore.lab

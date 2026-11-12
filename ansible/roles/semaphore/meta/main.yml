@@ -1,0 +1,16 @@
+---
+galaxy_info:
+  role_name: semaphore
+  namespace: ydays
+  author: Équipe DevSecOps
+  description: Install Semaphore (community edition) as a systemd service listening on localhost only
+  license: MIT
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - semaphore
+
+dependencies: []

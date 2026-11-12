@@ -1,0 +1,23 @@
+#
+# {{ ansible_managed }}
+#
+[Unit]
+Description=Semaphore (interface web pour Ansible)
+Documentation=https://docs.semaphoreui.com/
+After=network.target
+
+[Service]
+Type=simple
+User={{ semaphore_user }}
+# Le venv Ansible en tête du PATH : Semaphore y trouve ansible-playbook
+Environment=PATH={{ semaphore_venv_bin }}:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/semaphore server --config {{ semaphore_config_dir }}/config.json
+Restart=on-failure
+RestartSec=5
+# Pas de NoNewPrivileges ni de ProtectSystem : vm-ansible est elle-même cible de playbooks (connexion
+# locale avec "become"), donc les jobs lancés par Semaphore doivent pouvoir utiliser sudo.
+# Le service n'écoute que sur 127.0.0.1 : la protection est le tunnel SSH, pas l'isolation du processus.
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
