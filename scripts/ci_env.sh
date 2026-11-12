@@ -4,4 +4,4 @@ export CI_VENV="$HOME/ci-venv"
 python3 -m venv "$CI_VENV"
 "$CI_VENV/bin/pip" install -q -r requirements-molecule.txt
 export PATH="$CI_VENV/bin:$HOME/ci-tools/bin:$PATH"
-ansible-galaxy collection install -q -r requirements.yml
+ansible-galaxy collection install -r requirements.yml
