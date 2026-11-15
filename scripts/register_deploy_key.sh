@@ -25,7 +25,7 @@ if printf '%s\n' "$LISTE" | grep -qF "$CLE_PUB"; then
   echo "Clé de déploiement déjà enregistrée sur $REPO"
 else
   printf '%s\n' "$LISTE" | awk -F'\t' -v t="$TITRE" '$2==t {print $1}' | while read -r id; do
-    gh repo deploy-key delete "$id" -R "$REPO" --yes && echo "Ancienne clé « $TITRE » retirée ($id)"
+    gh repo deploy-key delete "$id" -R "$REPO" && echo "Ancienne clé « $TITRE » retirée ($id)"
   done
   gh repo deploy-key add "$CLE" -R "$REPO" -t "$TITRE"
   echo "Clé de déploiement ajoutée à $REPO (lecture seule)"
