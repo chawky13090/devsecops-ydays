@@ -4,6 +4,9 @@
     that:
       # Choix de fonctionnement, sans valeur par défaut : chiffrement des Secrets Kubernetes
       - k3s_secrets_encryption is defined and k3s_secrets_encryption | string | lower in ["true", "false"]
+      - k3s_role in ["server", "agent"]
+      # Un agent doit savoir quel serveur rejoindre (nom d'inventaire et URL de l'API)
+      - k3s_role == "server" or (k3s_server_url | length > 0 and k3s_server_host is defined)
     fail_msg: "Missing or invalid variables (playbook), see the failed assertion above."
   tags: k3s_var_check
 
@@ -44,8 +47,21 @@
       tags: k3s_download
   tags: k3s_install
 
+# Le jeton d'adhésion est créé par le serveur au premier démarrage : l'agent le lit sur le serveur
+- name: Get the join token from the K3s server
+  become: true
+  ansible.builtin.slurp:
+    src: "{{ k3s_token_file }}"
+  delegate_to: "{{ k3s_server_host }}"
+  register: k3s_server_token
+  no_log: true
+  when: k3s_role == "agent"
+  tags: k3s_config
+
 - name: Configure K3s on Debian
   become: true
+  vars:
+    k3s_join_token: "{{ (k3s_server_token.content | b64decode | trim) if k3s_role == 'agent' else '' }}"
   block:
     - name: Create the K3s config directory
       ansible.builtin.file:
@@ -97,11 +113,13 @@
   become: true
   block:
     # Le service systemd dit « démarré » avant que le nœud soit prêt : on interroge Kubernetes
+    # Le nom du nœud Kubernetes est le nom d'hôte ; un agent n'a pas kubectl : on demande au serveur
     - name: Check the node is Ready
-      ansible.builtin.command: "{{ k3s_binary_path }} kubectl get nodes --no-headers"
+      ansible.builtin.command: "{{ k3s_binary_path }} kubectl get node {{ ansible_hostname }} --no-headers"
       register: k3s_nodes
       changed_when: false
       until: k3s_nodes.rc == 0 and ' Ready' in k3s_nodes.stdout
       retries: 18
       delay: 10
+      delegate_to: "{{ inventory_hostname if k3s_role == 'server' else k3s_server_host }}"
   tags: k3s_status_check

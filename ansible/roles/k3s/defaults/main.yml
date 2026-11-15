@@ -6,4 +6,12 @@ k3s_url: "https://github.com/k3s-io/k3s/releases/download/{{ k3s_version | repla
 k3s_checksum_url: "{{ k3s_url }}/sha256sum-amd64.txt"
 k3s_binary_path: /usr/local/bin/k3s
 k3s_config_dir: /etc/rancher/k3s
-k3s_service: k3s
+k3s_service: "{{ 'k3s' if k3s_role == 'server' else 'k3s-agent' }}"
+# Rôle du nœud : "server" (plan de contrôle) ou "agent" (rejoint k3s_server_url avec le jeton du serveur)
+k3s_role: server
+k3s_server_url: ""
+# Serveur sans applications (taint CriticalAddonsOnly) : à activer quand le cluster a des agents
+k3s_server_dedicated: false
+# Labels du nœud, par exemple ["devsecops.lab/role=ci"]
+k3s_node_labels: []
+k3s_token_file: /var/lib/rancher/k3s/server/node-token

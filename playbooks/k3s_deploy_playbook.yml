@@ -1,10 +1,30 @@
 ---
-- name: Install K3s (CI/CD and test/prod clusters)
-  hosts: k3s
+# Deux topologies, choisies par l'inventaire :
+#  - groupe "k3s" seul (Azure) : chaque hôte est un cluster K3s à un nœud (CI/CD et test/prod séparés)
+#  - sous-groupes "k3s_server" + "k3s_agent" (Proxmox) : un cluster, serveur dédié au plan de contrôle,
+#    applications sur les agents, placées par le label devsecops.lab/role (nom de la VM sans "vm-k3s-")
+- name: Install K3s servers (CI/CD and test/prod clusters, or the dedicated control plane)
+  hosts: k3s:!k3s_agent
   remote_user: ansible-user
   become: false
   vars:
     # Les Secrets Kubernetes sont chiffrés dans la base du cluster (sécurité)
     k3s_secrets_encryption: true
+    k3s_role: server
+    k3s_server_dedicated: "{{ groups['k3s_agent'] | default([]) | length > 0 }}"
+  roles:
+    - k3s
+
+- name: Install K3s agents (join the dedicated server)
+  hosts: k3s_agent
+  remote_user: ansible-user
+  become: false
+  vars:
+    k3s_secrets_encryption: true
+    k3s_role: agent
+    k3s_server_host: "{{ groups['k3s_server'][0] }}"
+    k3s_server_url: "https://{{ hostvars[k3s_server_host].ansible_host }}:6443"
+    k3s_node_labels:
+      - "devsecops.lab/role={{ inventory_hostname | replace('vm-k3s-', '') }}"
   roles:
     - k3s

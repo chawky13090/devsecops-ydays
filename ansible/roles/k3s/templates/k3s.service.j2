@@ -2,14 +2,14 @@
 # {{ ansible_managed }}
 #
 [Unit]
-Description=Lightweight Kubernetes (K3s)
+Description=Lightweight Kubernetes (K3s {{ k3s_role }})
 Documentation=https://docs.k3s.io
 Wants=network-online.target
 After=network-online.target
 
 [Service]
 Type=notify
-ExecStart={{ k3s_binary_path }} server
+ExecStart={{ k3s_binary_path }} {{ k3s_role }}
 KillMode=process
 Delegate=yes
 LimitNOFILE=1048576

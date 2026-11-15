@@ -1,6 +1,7 @@
 #
 # {{ ansible_managed }}
 #
+{% if k3s_role == "server" %}
 # Seul le réseau privé voit l'API ; pas de Traefik ni de ServiceLB :
 # l'accès web passe par un tunnel SSH, ce qui économise de la mémoire.
 write-kubeconfig-mode: "0640"
@@ -11,4 +12,20 @@ disable:
   - servicelb
 {% if k3s_secrets_encryption | bool %}
 secrets-encryption: true
+{% endif %}
+{% if k3s_server_dedicated | bool %}
+# Serveur dédié au plan de contrôle : les applications vont sur les agents
+node-taint:
+  - "CriticalAddonsOnly=true:NoExecute"
+{% endif %}
+{% else %}
+# Agent : rejoint le serveur du cluster
+server: "{{ k3s_server_url }}"
+token: "{{ k3s_join_token }}"
+{% endif %}
+{% if k3s_node_labels | length > 0 %}
+node-label:
+{% for label in k3s_node_labels %}
+  - "{{ label }}"
+{% endfor %}
 {% endif %}
