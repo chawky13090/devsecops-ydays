@@ -24,3 +24,9 @@ vms = {
   vm-k3s-server-prod = { vmid = 9106, ip = "192.168.1.86", cores = 2, memory_mb = 2048, disk_gb = 20, group = "k3s_server", k3s_cluster = "prod" }
   vm-k3s-prod        = { vmid = 9105, ip = "192.168.1.85", cores = 2, memory_mb = 2048, disk_gb = 20, group = "k3s_agent", k3s_cluster = "prod" }
 }
+
+# Pare-feu : SSH vers vm-ansible seulement depuis ces sources (ici, le routeur Tailscale du LAN)
+admin_sources = ["192.168.1.4/32"] # À ADAPTER : sinon SSH vers vm-ansible refusé
+# Pare-feu du datacenter : à n'activer qu'avec l'accord de l'administrateur du cluster
+enable_datacenter_firewall = false
+pve_cluster_nodes          = ["KOIOS", "KOIOS2"] # tous les nœuds de TON cluster

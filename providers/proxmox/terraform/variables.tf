@@ -98,3 +98,19 @@ variable "vms" {
     k3s_cluster = optional(string)
   }))
 }
+
+# --- Pare-feu ---
+variable "admin_sources" {
+  description = "IP ou réseaux autorisés en SSH sur vm-ansible (ton poste, ton routeur Tailscale...)"
+  type        = list(string)
+}
+variable "enable_datacenter_firewall" {
+  description = "Active le pare-feu du datacenter (politique ACCEPT, hôtes non filtrés) pour que les règles des VMs s'appliquent"
+  type        = bool
+  default     = false
+}
+variable "pve_cluster_nodes" {
+  description = "Nœuds du cluster dont le pare-feu hôte reste désactivé quand le datacenter est activé"
+  type        = list(string)
+  default     = []
+}

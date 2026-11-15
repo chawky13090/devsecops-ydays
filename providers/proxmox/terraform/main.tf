@@ -83,6 +83,7 @@ resource "proxmox_virtual_environment_vm" "lab" {
   network_device {
     bridge      = var.bridge
     mac_address = local.mac[each.key]
+    firewall    = true # règles dans firewall.tf
   }
 
   initialization {
@@ -124,6 +125,7 @@ resource "local_file" "inventory" {
     ssh_private_key = each.value.ssh_private_key
     controller_view = each.value.controller_view
     git_branch      = var.git_branch
+    ansible_ip      = one([for vm in var.vms : vm.ip if vm.group == "controleur"])
     vms             = var.vms
   })
 }

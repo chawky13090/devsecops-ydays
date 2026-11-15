@@ -52,3 +52,13 @@ all:
     runner:
       children:
         molecule:
+%{ if !controller_view ~}
+    # Depuis ton poste, le pare-feu n'autorise SSH que vers vm-ansible : les autres VMs passent par elle (rebond)
+    via_rebond:
+      children:
+        molecule:
+        k3s:
+      vars:
+        ansible_ssh_common_args: >-
+          -o ProxyCommand="ssh -i ${ssh_private_key} -o StrictHostKeyChecking=accept-new -W %h:%p ${admin_user}@${ansible_ip}"
+%{ endif ~}
