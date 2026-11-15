@@ -57,12 +57,12 @@ Le modèle est `inventories/azure/hosts.yml` généré par `providers/azure/lab.
 | Provider | État | Comment créer les 4 VMs |
 |---|---|---|
 | **Azure** | Implémenté et testé | `providers/azure/lab.sh up` (Azure CLI) |
-| **Proxmox** | À écrire (`providers/proxmox/README.md`) | Template cloud-init Debian 13 + `qm clone` / `qm set` |
+| **Proxmox** | Implémenté et testé, branche `proxmox` ([guide](deploiement_proxmox.md)) | Terraform (`bpg/proxmox`) : 6 VMs, deux clusters K3s, pare-feu ; `make lab-all PROVIDER=proxmox` |
 | **ESXi / vSphere** | À écrire (`providers/esxi/README.md`) | Image OVA Debian cloud + `govc` |
 | **AWS** | À écrire (`providers/aws/README.md`) | `aws ec2 run-instances`, VPC, groupes de sécurité |
 | **Autre / à la main** | Possible | Créer les VMs selon le contrat, puis copier `inventories/lab/hosts.yml` |
 
-Seul Azure est testé : les autres sont décrits, pas vérifiés. Chaque README de provider
+Azure et Proxmox sont testés : les autres sont décrits, pas vérifiés. Chaque README de provider
 liste les commandes prévues et ce qu'il faut valider avant de s'y fier.
 
 ## 4. Sécurité qui ne dépend pas du provider

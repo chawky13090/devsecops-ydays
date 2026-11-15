@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 860" width="1200" height="860" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <title>Architecture du lab DevSecOps sur Proxmox</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#15803d"/></marker>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b91c1c"/></marker>
+    <style>
+      .h{font-size:22px;font-weight:700;fill:#0f172a}
+      .t{font-size:15px;font-weight:700;fill:#0f172a}
+      .s{font-size:12.5px;fill:#334155}
+      .m{font-size:12px;fill:#475569;font-family:ui-monospace,Consolas,monospace}
+      .lab{font-size:12px;font-weight:600}
+      .vm{fill:#ffffff;stroke:#334155;stroke-width:1.5;rx:10}
+    </style>
+  </defs>
+  <rect width="1200" height="860" fill="#f8fafc"/>
+  <text x="40" y="44" class="h">Lab DevSecOps sur Proxmox : ce qui est déployé</text>
+  <text x="40" y="68" class="s">6 VMs Debian 13 créées par Terraform sur le réseau existant (bridge vmbr0), configurées par Ansible depuis vm-ansible.</text>
+
+  <!-- Poste admin -->
+  <rect x="40" y="100" width="230" height="86" rx="10" fill="#fff7ed" stroke="#c2410c" stroke-width="1.5"/>
+  <text x="58" y="128" class="t">Ton poste</text>
+  <text x="58" y="149" class="s">make lab-all (Terraform + Ansible)</text>
+  <text x="58" y="168" class="s">seul accès : SSH vers vm-ansible</text>
+
+  <!-- Proxmox frame -->
+  <rect x="320" y="92" width="840" height="740" rx="14" fill="#eef2ff" stroke="#4f46e5" stroke-width="2" stroke-dasharray="8 5"/>
+  <text x="340" y="116" class="t" fill="#3730a3">Proxmox VE (nœud KOIOS2) · pare-feu : tout refusé en entrée sauf les flux en vert</text>
+
+  <!-- vm-ansible -->
+  <rect x="360" y="140" width="300" height="104" class="vm"/>
+  <text x="378" y="166" class="t">vm-ansible</text><text x="560" y="166" class="m">192.168.1.81</text>
+  <text x="378" y="188" class="s">Poste de pilotage : Ansible, Semaphore</text>
+  <text x="378" y="207" class="s">clone la branche proxmox depuis GitHub</text>
+  <text x="378" y="226" class="m">2 vCPU · 2 Go</text>
+
+  <!-- vm-molecule -->
+  <rect x="820" y="140" width="300" height="104" class="vm"/>
+  <text x="838" y="166" class="t">vm-molecule</text><text x="1020" y="166" class="m">192.168.1.82</text>
+  <text x="838" y="188" class="s">Tests Molecule (Podman rootless)</text>
+  <text x="838" y="207" class="s">GitLab Runner (exécute le pipeline)</text>
+  <text x="838" y="226" class="m">2 vCPU · 3 Go</text>
+
+  <!-- Cluster CI -->
+  <rect x="350" y="330" width="380" height="470" rx="12" fill="#ecfeff" stroke="#0e7490" stroke-width="2"/>
+  <text x="368" y="358" class="t" fill="#155e75">Cluster K3s « ci »</text>
+  <text x="368" y="378" class="s">sa propre API, ses Secrets, son jeton, sa CA</text>
+  <rect x="370" y="396" width="340" height="120" class="vm"/>
+  <text x="388" y="422" class="t">vm-k3s-server-ci</text><text x="610" y="422" class="m">.83</text>
+  <text x="388" y="444" class="s">Plan de contrôle SEUL (aucune application)</text>
+  <text x="388" y="463" class="s">Secrets chiffrés · audit de l'API · CIS</text>
+  <text x="388" y="482" class="s">admission PodNodeSelector</text>
+  <text x="388" y="501" class="m">2 vCPU · 2 Go</text>
+  <rect x="370" y="590" width="340" height="190" class="vm"/>
+  <text x="388" y="616" class="t">vm-k3s-ci</text><text x="610" y="616" class="m">.84</text>
+  <text x="388" y="638" class="s">Agent K3s · namespace « ci »</text>
+  <text x="388" y="657" class="s">+ GitLab CE (paquet Omnibus, HTTPS)</text>
+  <rect x="388" y="672" width="304" height="86" rx="8" fill="#f0fdf4" stroke="#15803d"/>
+  <text x="400" y="692" class="s">Namespace « ci » isolé :</text>
+  <text x="400" y="711" class="s">Pod Security restricted · NetworkPolicies</text>
+  <text x="400" y="730" class="s">compte deployer limité · quotas</text>
+  <text x="400" y="749" class="m">4 vCPU · 6 Go</text>
+
+  <!-- Cluster PROD -->
+  <rect x="760" y="330" width="380" height="470" rx="12" fill="#fdf2f8" stroke="#be185d" stroke-width="2"/>
+  <text x="778" y="358" class="t" fill="#9d174d">Cluster K3s « prod »</text>
+  <text x="778" y="378" class="s">totalement séparé du cluster ci</text>
+  <rect x="780" y="396" width="340" height="120" class="vm"/>
+  <text x="798" y="422" class="t">vm-k3s-server-prod</text><text x="1050" y="422" class="m">.86</text>
+  <text x="798" y="444" class="s">Plan de contrôle SEUL (aucune application)</text>
+  <text x="798" y="463" class="s">Secrets chiffrés · audit de l'API · CIS</text>
+  <text x="798" y="482" class="s">admission PodNodeSelector</text>
+  <text x="798" y="501" class="m">2 vCPU · 2 Go</text>
+  <rect x="780" y="590" width="340" height="190" class="vm"/>
+  <text x="798" y="616" class="t">vm-k3s-prod</text><text x="1050" y="616" class="m">.85</text>
+  <text x="798" y="638" class="s">Agent K3s · namespace « prod »</text>
+  <text x="798" y="657" class="s">Applications livrées par Semaphore</text>
+  <rect x="798" y="672" width="304" height="86" rx="8" fill="#f0fdf4" stroke="#15803d"/>
+  <text x="810" y="692" class="s">Namespace « prod » isolé :</text>
+  <text x="810" y="711" class="s">Pod Security restricted · NetworkPolicies</text>
+  <text x="810" y="730" class="s">compte deployer limité · quotas</text>
+  <text x="810" y="749" class="m">2 vCPU · 2 Go</text>
+
+  <!-- Flux autorisés -->
+  <line x1="270" y1="150" x2="356" y2="180" stroke="#15803d" stroke-width="2.5" marker-end="url(#ag)"/>
+  <text x="268" y="210" class="lab" fill="#15803d">SSH 22</text>
+  <text x="250" y="226" class="s">(admin_sources)</text>
+
+  <line x1="660" y1="180" x2="816" y2="180" stroke="#15803d" stroke-width="2" marker-end="url(#ag)"/>
+  <text x="690" y="172" class="lab" fill="#15803d">SSH 22 (déploiement)</text>
+  <line x1="690" y1="244" x2="690" y2="392" stroke="#15803d" stroke-width="2" marker-end="url(#ag)"/>
+  <text x="572" y="300" class="lab" fill="#15803d">SSH 22 · API 6443</text>
+  <path d="M630,140 V131 H1142 V452 H1124" fill="none" stroke="#15803d" stroke-width="2" marker-end="url(#ag)"/>
+  <text x="1040" y="290" class="lab" fill="#15803d">SSH 22</text>
+  <text x="1040" y="306" class="lab" fill="#15803d">API 6443</text>
+
+  <line x1="540" y1="586" x2="540" y2="520" stroke="#0e7490" stroke-width="2" marker-end="url(#a)"/>
+  <text x="550" y="556" class="lab" fill="#0e7490">6443 · 10250 · 8472/udp</text>
+  <line x1="950" y1="586" x2="950" y2="520" stroke="#be185d" stroke-width="2" marker-end="url(#a)"/>
+  <text x="960" y="556" class="lab" fill="#be185d">6443 · 10250 · 8472/udp</text>
+
+  <path d="M820,232 H745 V640 H714" fill="none" stroke="#15803d" stroke-width="2" marker-end="url(#ag)"/>
+  <text x="752" y="268" class="lab" fill="#15803d">Runner → GitLab 443</text>
+
+  <!-- Flux interdits -->
+  <line x1="712" y1="700" x2="776" y2="700" stroke="#b91c1c" stroke-width="2.5" stroke-dasharray="6 4" marker-end="url(#ar)"/>
+  <text x="716" y="690" class="lab" fill="#b91c1c">✕</text>
+  <line x1="712" y1="456" x2="776" y2="456" stroke="#b91c1c" stroke-width="2.5" stroke-dasharray="6 4" marker-end="url(#ar)"/>
+  <text x="716" y="446" class="lab" fill="#b91c1c">✕</text>
+
+  <!-- Légende -->
+  <rect x="40" y="260" width="250" height="230" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="56" y="286" class="t">Légende</text>
+  <line x1="56" y1="310" x2="100" y2="310" stroke="#15803d" stroke-width="2.5" marker-end="url(#ag)"/>
+  <text x="110" y="314" class="s">flux autorisé</text>
+  <line x1="56" y1="338" x2="100" y2="338" stroke="#b91c1c" stroke-width="2.5" stroke-dasharray="6 4" marker-end="url(#ar)"/>
+  <text x="110" y="342" class="s">flux refusé (testé)</text>
+  <text x="56" y="372" class="s">ci ✕ prod : aucun flux entre</text>
+  <text x="56" y="390" class="s">les deux clusters</text>
+  <text x="56" y="420" class="s">Sortie Internet : ouverte</text>
+  <text x="56" y="438" class="s">Anti-usurpation IP/MAC actif</text>
+  <text x="56" y="466" class="s">Hôtes Proxmox : non filtrés</text>
+
+  <rect x="40" y="520" width="250" height="160" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="56" y="546" class="t">Outils du code</text>
+  <text x="56" y="570" class="s">Terraform / OpenTofu :</text>
+  <text x="68" y="589" class="s">VMs, cloud-init, pare-feu,</text>
+  <text x="68" y="608" class="s">inventaires Ansible</text>
+  <text x="56" y="634" class="s">Ansible :</text>
+  <text x="68" y="653" class="s">tout le logiciel des VMs</text>
+</svg>

@@ -1,16 +1,19 @@
-# Provider Proxmox (à écrire, non testé)
+# Provider Proxmox
 
-Objectif : `providers/proxmox/lab.sh` avec les commandes `up inventory stop start status down myip`
-(voir `docs/deploiement_multi_provider.md`).
+Implémenté et testé sur Proxmox VE 9.1 (branche `proxmox`). Guide complet :
+[docs/deploiement_proxmox.md](../../docs/deploiement_proxmox.md).
 
-Plan :
+```bash
+cp terraform/terraform.tfvars.example terraform/terraform.tfvars   # adapter à ton Proxmox
+make lab-all PROVIDER=proxmox                                       # tout, en une commande
+```
 
-1. Template : importer l'image cloud Debian 13 (`debian-13-genericcloud-amd64.qcow2`), créer une
-   VM modèle avec un disque cloud-init (`qm importdisk`, `qm set --ide2 local:cloudinit`).
-2. `up` : `qm clone` du modèle ×4, `qm set --ipconfig0 ip=10.104.1.X/24,gw=...`,
-   `--ciuser ansible-user --sshkeys <clé publique>`, CPU/RAM selon le contrat.
-3. Pare-feu : pare-feu Proxmox (`/etc/pve/firewall/<vmid>.fw`) avec la matrice de flux.
-4. `inventory` : écrire `inventories/proxmox/hosts.yml` (même forme que celui d'Azure).
-
-À valider : les VMs démarrent, `ansible all -m ping` répond, `make deploy` passe avec `changed=0`
-au second lancement.
+| Fichier | Rôle |
+|---|---|
+| `terraform/versions.tf` | Provider `bpg/proxmox` (compatible Terraform et OpenTofu) |
+| `terraform/variables.tf` | Tous les paramètres, documentés |
+| `terraform/terraform.tfvars.example` | Modèle des paramètres (à copier en `terraform.tfvars`, ignoré par git) |
+| `terraform/main.tf` | Image Debian 13, snippet cloud-init, VMs, inventaires Ansible générés |
+| `terraform/firewall.tf` | Pare-feu des VMs (refus par défaut, flux autorisés, anti-usurpation) |
+| `terraform/inventory.yml.tftpl` | Modèle des inventaires (vue de ton poste et vue de `vm-ansible`) |
+| `lab.sh` | Lanceur Terraform (`plan`, `up`, `down`) et exploitation (`start`, `stop`, `status`) |
