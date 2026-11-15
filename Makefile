@@ -56,7 +56,7 @@ lab-down: ## Supprime toute l'infrastructure
 
 controller: ## (une fois, depuis ton poste) Prépare le poste de pilotage vm-ansible
 	$(BIN)/ansible-playbook -i $(INV_PROV) playbooks/ansible_controller_deploy_playbook.yml --tags controller_key
-	scripts/register_deploy_key.sh $(INV_PROV) $(GH_REPO)
+	scripts/register_deploy_key.sh $(INV_PROV) $(GH_REPO) $(PROVIDER)
 	$(BIN)/ansible-playbook -i $(INV_PROV) playbooks/ansible_controller_deploy_playbook.yml
 
 secrets: ## (ton poste) Génère les secrets s'ils n'existent pas, puis les copie sur vm-ansible

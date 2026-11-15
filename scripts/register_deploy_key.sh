@@ -6,7 +6,9 @@ set -euo pipefail
 
 INV="${1:?inventaire manquant}"
 REPO="${2:?dépôt GitHub manquant}"
-TITRE="vm-ansible (poste de pilotage)"
+# Un titre par provider : chaque poste de pilotage a sa propre clé (Azure garde le titre historique)
+PROV="${3:-azure}"
+TITRE="vm-ansible (poste de pilotage)"; [ "$PROV" = azure ] || TITRE="vm-ansible (poste de pilotage $PROV)"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CLE="$ROOT/.secrets/id_github.pub"
 

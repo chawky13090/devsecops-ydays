@@ -107,13 +107,23 @@ resource "proxmox_virtual_environment_vm" "lab" {
   }
 }
 
-# Inventaire Ansible généré (même forme que celui d'Azure) : ne pas commiter
+# Inventaires Ansible générés : vue de ton poste (ignorée par git) et vue du poste de pilotage (commitée)
+locals {
+  inventories = {
+    proxmox     = { controller_view = false, ssh_private_key = pathexpand(var.ssh_private_key) }
+    proxmox_lab = { controller_view = true, ssh_private_key = "~/.ssh/id_lab" }
+  }
+}
+
 resource "local_file" "inventory" {
-  filename        = "${path.module}/../../../inventories/proxmox/hosts.yml"
+  for_each        = local.inventories
+  filename        = "${path.module}/../../../inventories/${each.key}/hosts.yml"
   file_permission = "0644"
   content = templatefile("${path.module}/inventory.yml.tftpl", {
     admin_user      = var.admin_user
-    ssh_private_key = pathexpand(var.ssh_private_key)
+    ssh_private_key = each.value.ssh_private_key
+    controller_view = each.value.controller_view
+    git_branch      = var.git_branch
     vms             = var.vms
   })
 }

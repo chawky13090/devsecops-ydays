@@ -79,6 +79,12 @@ variable "image_url" {
   default     = "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2"
 }
 
+variable "git_branch" {
+  description = "Branche du dépôt clonée par le poste de pilotage et Semaphore"
+  type        = string
+  default     = "proxmox"
+}
+
 # --- Les VMs ---
 variable "vms" {
   description = "VMs du lab. group : groupe Ansible ; k3s_cluster : cluster K3s (serveurs et agents)"

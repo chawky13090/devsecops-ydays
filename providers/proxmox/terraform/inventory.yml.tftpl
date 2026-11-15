@@ -1,9 +1,18 @@
 ---
-# Généré par Terraform (providers/proxmox/terraform) : ne pas modifier, ne pas commiter
+# Généré par Terraform (providers/proxmox/terraform) : ne pas modifier à la main.
+%{ if controller_view ~}
+# Vue du poste de pilotage (vm-ansible) : commité, aucun secret. Utilisé par "make deploy" et Semaphore.
+%{ else ~}
+# Vue de ton poste : ne pas commiter. Utilisé par "make controller" et "make secrets".
+%{ endif ~}
 all:
   vars:
     ansible_user: ${admin_user}
     ansible_ssh_private_key_file: ${ssh_private_key}
+    # Branche et inventaire Proxmox (Azure reste sur main avec inventories/lab)
+    ansible_controller_repo_branch: ${git_branch}
+    semaphore_config_repository_branch: ${git_branch}
+    semaphore_config_inventory_path: inventories/proxmox_lab/hosts.yml
   children:
 %{ for g in ["controleur", "molecule"] ~}
     ${g}:
@@ -12,6 +21,9 @@ all:
 %{ if vm.group == g ~}
         ${name}:
           ansible_host: ${vm.ip}
+%{ if controller_view && g == "controleur" ~}
+          ansible_connection: local
+%{ endif ~}
 %{ endif ~}
 %{ endfor ~}
 %{ endfor ~}

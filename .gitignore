@@ -2,6 +2,7 @@
 inventories/*/hosts.yml
 # Sauf l'inventaire du lab (IP privées, aucun secret), utilisé par le poste de pilotage
 !inventories/lab/hosts.yml
+!inventories/proxmox_lab/hosts.yml
 # Local secrets, never committed
 *.secrets.yml
 .secrets/
