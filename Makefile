@@ -3,7 +3,8 @@
 # Deux endroits d'où lancer les commandes :
 #  - ton poste : crée/éteint les VMs (provider) et prépare le poste de pilotage (une fois)
 #  - le poste de pilotage (vm-ansible) : lance tous les déploiements Ansible (make ssh)
-VENV      ?= .venv
+# Venv du dépôt (ton poste) ou celui du poste de pilotage (~/.venv, créé par le rôle ansible_controller)
+VENV      ?= $(if $(wildcard .venv/bin/ansible-playbook),.venv,$(HOME)/.venv)
 BIN       := $(VENV)/bin
 UF_ROLE   := ansible/roles/splunk_universalforwarder
 SSH_KEY   ?= $(HOME)/.ssh/devsecops_lab
