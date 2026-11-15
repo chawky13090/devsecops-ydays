@@ -19,3 +19,7 @@ postgresql['shared_buffers'] = "128MB"
 prometheus_monitoring['enable'] = false
 gitlab_kas['enable'] = false
 registry['enable'] = false
+
+# /etc/gitlab est géré par Ansible (0755, plus strict que le 0775 de GitLab) :
+# sans ce réglage, chaque reconfigure le remet en 0775 et le déploiement n'est plus idempotent
+manage_storage_directories['manage_etc'] = false
