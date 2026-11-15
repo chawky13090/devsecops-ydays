@@ -87,7 +87,7 @@ lab-all: ## (ton poste) TOUT en une commande : infra, poste de pilotage, secrets
 	@echo "Lab prêt. Semaphore : make tunnel-semaphore PROVIDER=$(PROVIDER) ; GitLab : make tunnel PROVIDER=$(PROVIDER)"
 
 deploy-remote: ## (ton poste) Met à jour le dépôt sur vm-ansible et y lance "make deploy"
-	ssh -i $(SSH_KEY) ansible-user@$(ANSIBLE_IP) 'cd devsecops && git pull --ff-only -q && make deploy'
+	ssh -i $(SSH_KEY) ansible-user@$(ANSIBLE_IP) 'export LC_ALL=C.UTF-8 LANG=C.UTF-8; cd devsecops && git pull --ff-only -q && make deploy'
 
 tunnel-semaphore: ## Tunnel SSH vers Semaphore (vm-ansible) : http://localhost:3000
 	ssh -i $(SSH_KEY) -N -L 3000:127.0.0.1:3000 ansible-user@$$(sed -n '/vm-ansible:/{n;s/.*ansible_host: //p}' $(INV_PROV))
