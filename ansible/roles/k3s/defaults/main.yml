@@ -15,3 +15,18 @@ k3s_server_dedicated: false
 # Labels du nœud, par exemple ["devsecops.lab/role=ci"]
 k3s_node_labels: []
 k3s_token_file: /var/lib/rancher/k3s/server/node-token
+# Durcissement CIS : paramètres noyau, admission PodNodeSelector, journal d'audit de l'API
+k3s_hardening: true
+k3s_audit_log: /var/lib/rancher/k3s/server/logs/audit.log
+k3s_sysctl:
+  vm.panic_on_oom: 0
+  vm.overcommit_memory: 1
+  kernel.panic: 10
+  kernel.panic_on_oops: 1
+# Environnements isolés (cluster à agents) : un namespace par valeur du label k3s_role_label
+k3s_role_label: node-restriction.kubernetes.io/role
+k3s_trusted_label: ""
+k3s_environments: []
+k3s_manifests_dir: /var/lib/rancher/k3s/server/manifests
+k3s_quota_cpu: "2"
+k3s_quota_memory: 3Gi

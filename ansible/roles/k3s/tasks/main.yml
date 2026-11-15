@@ -58,6 +58,17 @@
   when: k3s_role == "agent"
   tags: k3s_config
 
+- name: Harden the kernel for K3s (CIS)
+  become: true
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/90-k3s-cis.conf
+    reload: true
+  loop: "{{ k3s_sysctl | dict2items }}"
+  when: k3s_hardening | bool
+  tags: k3s_hardening
+
 - name: Configure K3s on Debian
   become: true
   vars:
@@ -71,6 +82,38 @@
         group: root
         mode: "0755"
       tags: k3s_conf
+
+    - name: Set the API audit policy
+      ansible.builtin.template:
+        src: audit-policy.yaml.j2
+        dest: "{{ k3s_config_dir }}/audit-policy.yaml"
+        owner: root
+        group: root
+        mode: "0600"
+      when: k3s_role == "server" and k3s_hardening | bool
+      notify: Restart K3s on Linux
+
+    - name: Create the K3s server directories (audit logs, manifests)
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      loop:
+        - "{{ k3s_audit_log | dirname }}"
+        - "{{ k3s_manifests_dir }}"
+      when: k3s_role == "server"
+
+    # K3s applique lui-même (et réapplique) tout fichier de ce dossier
+    - name: Set the environments isolation (namespaces, network policies, RBAC, quotas)
+      ansible.builtin.template:
+        src: isolation.yaml.j2
+        dest: "{{ k3s_manifests_dir }}/devsecops-isolation.yaml"
+        owner: root
+        group: root
+        mode: "0600"
+      when: k3s_role == "server" and k3s_environments | length > 0
 
     - name: Set the K3s config
       ansible.builtin.template:
@@ -123,3 +166,14 @@
       delay: 10
       delegate_to: "{{ inventory_hostname if k3s_role == 'server' else k3s_server_host }}"
   tags: k3s_status_check
+
+# Label de confiance (préfixe node-restriction) : seul l'administrateur du cluster peut le poser
+- name: Set the trusted placement label of the agent
+  become: true
+  ansible.builtin.command: >-
+    {{ k3s_binary_path }} kubectl label node {{ ansible_hostname }} {{ k3s_trusted_label }} --overwrite
+  delegate_to: "{{ k3s_server_host }}"
+  register: k3s_label
+  changed_when: "'not labeled' not in k3s_label.stdout"
+  when: k3s_role == "agent" and k3s_trusted_label | length > 0
+  tags: k3s_label

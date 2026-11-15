@@ -1,0 +1,24 @@
+#
+# {{ ansible_managed }}
+#
+# Journal d'audit de l'API Kubernetes (guide CIS K3s) : qui a fait quoi sur le cluster.
+# Les Secrets et ConfigMaps ne sont journalisés qu'en métadonnées (jamais leur contenu).
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages:
+  - RequestReceived
+rules:
+  - level: None
+    nonResourceURLs: ["/healthz*", "/livez*", "/readyz*", "/version"]
+  - level: Metadata
+    resources:
+      - group: ""
+        resources: ["secrets", "configmaps", "serviceaccounts/token"]
+  - level: RequestResponse
+    verbs: ["create", "update", "patch", "delete", "deletecollection"]
+    resources:
+      - group: ""
+      - group: "apps"
+      - group: "rbac.authorization.k8s.io"
+      - group: "networking.k8s.io"
+  - level: Metadata

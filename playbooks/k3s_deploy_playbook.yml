@@ -12,6 +12,8 @@
     k3s_secrets_encryption: true
     k3s_role: server
     k3s_server_dedicated: "{{ groups['k3s_agent'] | default([]) | length > 0 }}"
+    # Un namespace isolé par agent (ci, prod), seulement si le cluster a des agents
+    k3s_environments: "{{ groups['k3s_agent'] | default([]) | map('replace', 'vm-k3s-', '') | list }}"
   roles:
     - k3s
 
@@ -26,5 +28,7 @@
     k3s_server_url: "https://{{ hostvars[k3s_server_host].ansible_host }}:6443"
     k3s_node_labels:
       - "devsecops.lab/role={{ inventory_hostname | replace('vm-k3s-', '') }}"
+    # Label de placement posé depuis le serveur : NodeRestriction interdit à un agent de le changer lui-même
+    k3s_trusted_label: "node-restriction.kubernetes.io/role={{ inventory_hostname | replace('vm-k3s-', '') }}"
   roles:
     - k3s

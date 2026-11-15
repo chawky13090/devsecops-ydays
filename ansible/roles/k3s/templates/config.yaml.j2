@@ -13,6 +13,18 @@ disable:
 {% if k3s_secrets_encryption | bool %}
 secrets-encryption: true
 {% endif %}
+{% if k3s_hardening | bool %}
+# Durcissement (guide CIS K3s) : admission, journal d'audit de l'API
+kube-apiserver-arg:
+  - "enable-admission-plugins=NodeRestriction,PodNodeSelector"
+  - "audit-policy-file={{ k3s_config_dir }}/audit-policy.yaml"
+  - "audit-log-path={{ k3s_audit_log }}"
+  - "audit-log-maxage=30"
+  - "audit-log-maxbackup=10"
+  - "audit-log-maxsize=100"
+kube-controller-manager-arg:
+  - "terminated-pod-gc-threshold=10"
+{% endif %}
 {% if k3s_server_dedicated | bool %}
 # Serveur dédié au plan de contrôle : les applications vont sur les agents
 node-taint:
@@ -22,6 +34,12 @@ node-taint:
 # Agent : rejoint le serveur du cluster
 server: "{{ k3s_server_url }}"
 token: "{{ k3s_join_token }}"
+{% endif %}
+{% if k3s_hardening | bool %}
+# Le kubelet refuse de démarrer si les paramètres noyau ne sont pas ceux attendus (posés par le rôle)
+protect-kernel-defaults: true
+kubelet-arg:
+  - "streaming-connection-idle-timeout=5m"
 {% endif %}
 {% if k3s_node_labels | length > 0 %}
 node-label:

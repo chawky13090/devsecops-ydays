@@ -1,0 +1,131 @@
+#
+# {{ ansible_managed }}
+#
+# Isolation des environnements (appliqué par K3s depuis son dossier manifests) :
+#  - un namespace par environnement, épinglé sur ses agents (admission PodNodeSelector)
+#  - Pod Security "restricted" : pas de root, pas de privilèges, pas de montage de l'hôte
+#  - réseau fermé par défaut ; seuls le DNS et le trafic interne au namespace sont permis
+#  - un compte de déploiement par namespace, sans aucun droit ailleurs
+{% for env in k3s_environments %}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ env }}
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+  annotations:
+    scheduler.alpha.kubernetes.io/node-selector: "{{ k3s_role_label }}={{ env }}"
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: {{ env }}
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-same-namespace
+  namespace: {{ env }}
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector: {}
+  egress:
+    - to:
+        - podSelector: {}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: {{ env }}
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: quota
+  namespace: {{ env }}
+spec:
+  hard:
+    requests.cpu: "{{ k3s_quota_cpu }}"
+    requests.memory: "{{ k3s_quota_memory }}"
+    limits.cpu: "{{ k3s_quota_cpu }}"
+    limits.memory: "{{ k3s_quota_memory }}"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: default-limits
+  namespace: {{ env }}
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: 500m
+        memory: 256Mi
+      defaultRequest:
+        cpu: 50m
+        memory: 64Mi
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: deployer
+  namespace: {{ env }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: deployer
+  namespace: {{ env }}
+rules:
+  - apiGroups: ["", "apps", "batch", "networking.k8s.io"]
+    resources: ["deployments", "statefulsets", "replicasets", "jobs", "cronjobs", "pods", "pods/log",
+                "services", "configmaps", "persistentvolumeclaims", "ingresses"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Les Secrets : création et mise à jour seulement, pas de lecture
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: deployer
+  namespace: {{ env }}
+subjects:
+  - kind: ServiceAccount
+    name: deployer
+    namespace: {{ env }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: deployer
+{% endfor %}
