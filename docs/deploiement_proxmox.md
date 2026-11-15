@@ -227,7 +227,43 @@ Vérifie-le avant : *VM → Pare-feu → Options*.
 > À n'activer qu'avec l'accord de l'administrateur du cluster, et de préférence avec un accès console
 > (iDRAC, IPMI) au cas où.
 
-## 7. Exploitation
+## 7. Ce que l'on voit dans Proxmox
+
+Captures prises sur le lab déployé (les autres VMs du cluster, le compte connecté et l'IPv6 publique sont masqués).
+
+**Les 6 VMs du lab**, toutes avec le tag `devsecops-lab` : c'est ce tag qui limite l'action des scripts.
+
+![Résumé d'une VM du lab](images/proxmox/pve_01_vm_resume.jpg)
+
+**Matériel** : disque importé depuis l'image Debian 13, carte réseau avec MAC fixe et `firewall=1`, console série.
+
+![Matériel de la VM](images/proxmox/pve_02_vm_materiel.jpg)
+
+**Cloud-Init** : utilisateur `ansible-user`, **aucun mot de passe**, uniquement la clé SSH du lab, IP statique.
+
+![Cloud-Init de la VM](images/proxmox/pve_03_vm_cloudinit.jpg)
+
+**Pare-feu de la VM** (ici `vm-k3s-ci`, l'agent CI qui porte GitLab) : uniquement les flux prévus.
+
+![Règles du pare-feu de vm-k3s-ci](images/proxmox/pve_04_vm_parefeu_regles.jpg)
+
+**Options du pare-feu** : entrée refusée par défaut (`DROP`), filtres MAC et IP actifs.
+
+![Options du pare-feu de la VM](images/proxmox/pve_05_vm_parefeu_options.jpg)
+
+**Anti-usurpation** : l'ipset `ipfilter-net0` contient la seule IP que la VM a le droit d'utiliser.
+
+![IPSet ipfilter-net0](images/proxmox/pve_06_vm_ipset.jpg)
+
+**Serveur K3s prod** : son API (6443) n'accepte que `vm-ansible` et l'agent prod (`.85`), jamais le cluster CI.
+
+![Pare-feu du serveur K3s prod](images/proxmox/pve_07_server_prod_parefeu.jpg)
+
+**Datacenter** : pare-feu actif avec les trois politiques en `ACCEPT`, ce qui ne filtre rien d'autre que les VMs du lab (voir § 6).
+
+![Options du pare-feu du datacenter](images/proxmox/pve_08_datacenter_parefeu.jpg)
+
+## 8. Exploitation
 
 ![make lab-status](images/proxmox/07_lab_status.png)
 
@@ -243,7 +279,7 @@ Les scripts n'agissent que sur les VMs portant le tag **`devsecops-lab`**.
 `lab-down` remet d'abord le pare-feu du datacenter dans son état d'origine (désactivé), puis
 supprime les VMs, leurs règles et le snippet. Il ne touche à rien d'autre.
 
-## 8. Problèmes connus
+## 9. Problèmes connus
 
 | Symptôme | Cause | Solution |
 |---|---|---|
