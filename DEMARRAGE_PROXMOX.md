@@ -1,5 +1,7 @@
 # Démarrage rapide : le lab DevSecOps sur ton Proxmox
 
+**Auteur : Chaouki Boussayri**
+
 Toutes les commandes, dans l'ordre. Explications détaillées, schémas et captures :
 [docs/deploiement_proxmox.md](docs/deploiement_proxmox.md).
 

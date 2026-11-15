@@ -1,5 +1,7 @@
 # Déployer le lab DevSecOps sur Proxmox
 
+**Auteur : Chaouki Boussayri**
+
 Ce guide est fait pour les membres de l'équipe qui veulent recréer le lab sur **leur propre Proxmox**.
 Tout est décrit en code : **Terraform** (ou OpenTofu) crée l'infrastructure, **Ansible** configure les VMs.
 Une seule commande enchaîne les deux.

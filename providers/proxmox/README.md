@@ -1,5 +1,7 @@
 # Provider Proxmox
 
+**Auteur : Chaouki Boussayri**
+
 Implémenté et testé sur Proxmox VE 9.1 (branche `proxmox`). Guide complet :
 [docs/deploiement_proxmox.md](../../docs/deploiement_proxmox.md).
 
