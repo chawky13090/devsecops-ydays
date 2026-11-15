@@ -73,8 +73,20 @@ case "${1:-}" in
   plan) tf_init; tf plan -input=false ;;
   up) tf_init; tf apply -input=false -auto-approve; tf output vms; wait_ssh ;;
   inventory) tf_init; tf apply -input=false -auto-approve -target=local_file.inventory ;;
-  # Les VMs recréées auront de nouvelles clés d'hôte : on oublie les anciennes (sinon SSH refuse)
-  down) tf_init; ips=$(lab_ips); tf destroy -input=false && for ip in $ips; do ssh-keygen -R "$ip" >/dev/null 2>&1 || true; done ;;
+  # Le provider ne désactive PAS le pare-feu du datacenter en le détruisant : sans ce qui suit, les nœuds
+  # perdraient leur exclusion (host.fw supprimé) pendant que le datacenter reste actif. On remet donc
+  # d'abord l'état d'origine (datacenter désactivé), seulement si c'est ce lab qui l'avait activé.
+  # Les VMs recréées auront de nouvelles clés d'hôte : on oublie les anciennes (sinon SSH refuse).
+  down)
+    tf_init; ips=$(lab_ips)
+    read -r -p "Supprimer le lab Proxmox (VMs du tag $TAG et pare-feu du lab) ? Taper 'oui' : " ok
+    [ "$ok" = oui ] || exit 1
+    if tf state list 2>/dev/null | grep -q '^proxmox_virtual_environment_cluster_firewall\.dc'; then
+      login; api PUT /cluster/firewall/options --data-urlencode enable=0 >/dev/null
+      echo "Pare-feu du datacenter désactivé (état d'origine)"
+    fi
+    tf destroy -input=false -auto-approve
+    for ip in $ips; do ssh-keygen -R "$ip" >/dev/null 2>&1 || true; done ;;
   stop) cmd_power shutdown ;;
   start) cmd_power start ;;
   status) cmd_status ;;
