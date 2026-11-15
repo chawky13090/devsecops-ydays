@@ -2,8 +2,11 @@
 
 **Auteur : Chaouki Boussayri**
 
-Toutes les commandes, dans l'ordre. Explications détaillées, schémas et captures :
-[docs/deploiement_proxmox.md](docs/deploiement_proxmox.md).
+Toutes les commandes, dans l'ordre.
+
+> **À lire d'abord : [docs/deploiement_proxmox.pdf](docs/deploiement_proxmox.pdf)** (ou la version
+> [HTML](docs/deploiement_proxmox.html)) : le guide complet avec les schémas et toutes les captures,
+> lisible d'un double-clic. Les fichiers `.md` sont la source texte (affichée avec les images sur GitHub).
 
 **Résultat :** 6 VMs Debian 13 (poste de pilotage Ansible + Semaphore, Molecule + GitLab Runner,
 deux clusters K3s séparés « ci » et « prod » avec GitLab CE), pare-feu Proxmox, tout déployé en une commande

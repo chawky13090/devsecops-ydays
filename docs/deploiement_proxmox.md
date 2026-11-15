@@ -12,23 +12,6 @@ Une seule commande enchaîne les deux.
 
 ![Architecture du lab : 6 VMs, deux clusters K3s séparés, flux autorisés et refusés](images/proxmox/architecture.svg)
 
-Le même schéma en texte :
-
-```text
-                         Réseau existant du Proxmox (bridge vmbr0), IP statiques
- ┌──────────────┐   SSH    ┌──────────────┐
- │  Ton poste   │ ───────► │  vm-ansible  │  Ansible + Semaphore : seule porte d'entrée
- └──────────────┘          └──────┬───────┘
-                                  │ SSH (déploiement)
-        ┌──────────────┬──────────┴──────┬─────────────────────┬─────────────────────┐
-        ▼              ▼                 ▼                     ▼                     ▼
- ┌─────────────┐ ┌──────────────────┐ ┌───────────┐ ┌────────────────────┐ ┌─────────────┐
- │ vm-molecule │ │ vm-k3s-server-ci │ │ vm-k3s-ci │ │ vm-k3s-server-prod │ │ vm-k3s-prod │
- │ Molecule,   │ │ plan de contrôle │ │ agent CI  │ │ plan de contrôle   │ │ agent prod  │
- │ GitLab      │ │ cluster « ci »   │ │ GitLab CE │ │ cluster « prod »   │ │ applications│
- │ Runner      │ └──────────────────┘ └───────────┘ └────────────────────┘ └─────────────┘
- └─────────────┘   ◄── cluster K3s ci ──►              ◄── cluster K3s prod ──►
-```
 
 | VM | Rôle | vCPU / RAM / disque (par défaut) |
 |---|---|---|
