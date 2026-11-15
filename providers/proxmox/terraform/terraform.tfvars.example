@@ -1,0 +1,26 @@
+# Paramètres du lab Proxmox : copier en terraform.tfvars et adapter à ton Proxmox.
+# Aucun secret ici : le mot de passe vient de .secrets/proxmox.env (TF_VAR_pve_password).
+
+pve_endpoint = "https://192.168.1.33:8006/"
+pve_username = "admin@pve"
+pve_node     = "KOIOS2"       # nœud qui héberge les VMs
+pve_node_ip  = "192.168.1.15" # son IP SSH (dépôt du snippet cloud-init)
+
+vm_datastore    = "local-lvm" # disques
+files_datastore = "local"     # image cloud + snippet : contenus "import" et "snippets" activés
+bridge          = "vmbr0"     # réseau existant, non modifié
+gateway         = "192.168.1.254"
+prefix          = 24
+dns_servers     = [] # vide : DNS de Proxmox
+
+ssh_private_key = "~/.ssh/devsecops_lab"
+
+# VMID et IP libres sur ton Proxmox (vérifier avant !)
+vms = {
+  vm-ansible         = { vmid = 9101, ip = "192.168.1.81", cores = 2, memory_mb = 2048, disk_gb = 20, group = "controleur" }
+  vm-molecule        = { vmid = 9102, ip = "192.168.1.82", cores = 2, memory_mb = 3072, disk_gb = 30, group = "molecule" }
+  vm-k3s-server-ci   = { vmid = 9103, ip = "192.168.1.83", cores = 2, memory_mb = 2048, disk_gb = 20, group = "k3s_server", k3s_cluster = "ci" }
+  vm-k3s-ci          = { vmid = 9104, ip = "192.168.1.84", cores = 4, memory_mb = 6144, disk_gb = 40, group = "k3s_agent", k3s_cluster = "ci" }
+  vm-k3s-server-prod = { vmid = 9106, ip = "192.168.1.86", cores = 2, memory_mb = 2048, disk_gb = 20, group = "k3s_server", k3s_cluster = "prod" }
+  vm-k3s-prod        = { vmid = 9105, ip = "192.168.1.85", cores = 2, memory_mb = 2048, disk_gb = 20, group = "k3s_agent", k3s_cluster = "prod" }
+}

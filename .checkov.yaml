@@ -3,9 +3,11 @@
 framework:
   - ansible
   - gitlab_ci
+  - terraform
   - secrets
 skip-path:
   - .venv
+  - .terraform
 skip-check:
   # "Les blocs doivent avoir un rescue" : règle de style. Ici les blocs servent uniquement à
   # grouper des tâches (tags, become) ; un échec doit arrêter le déploiement, pas être rattrapé.

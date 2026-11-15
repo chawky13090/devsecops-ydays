@@ -1,0 +1,42 @@
+---
+# Généré par Terraform (providers/proxmox/terraform) : ne pas modifier, ne pas commiter
+all:
+  vars:
+    ansible_user: ${admin_user}
+    ansible_ssh_private_key_file: ${ssh_private_key}
+  children:
+%{ for g in ["controleur", "molecule"] ~}
+    ${g}:
+      hosts:
+%{ for name, vm in vms ~}
+%{ if vm.group == g ~}
+        ${name}:
+          ansible_host: ${vm.ip}
+%{ endif ~}
+%{ endfor ~}
+%{ endfor ~}
+    k3s:
+      children:
+        # k3s_cluster : chaque agent rejoint le serveur de son cluster
+%{ for g in ["k3s_server", "k3s_agent"] ~}
+        ${g}:
+          hosts:
+%{ for name, vm in vms ~}
+%{ if vm.group == g ~}
+            ${name}:
+              ansible_host: ${vm.ip}
+              k3s_cluster: ${vm.k3s_cluster}
+%{ endif ~}
+%{ endfor ~}
+%{ endfor ~}
+    # GitLab CE sur l'agent du cluster CI, Runner sur la VM Molecule
+    gitlab:
+      hosts:
+%{ for name, vm in vms ~}
+%{ if vm.group == "k3s_agent" && vm.k3s_cluster == "ci" ~}
+        ${name}:
+%{ endif ~}
+%{ endfor ~}
+    runner:
+      children:
+        molecule:

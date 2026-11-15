@@ -11,3 +11,8 @@ __pycache__/
 *.retry
 .ansible/
 sbom.json
+# Terraform / OpenTofu : état et paramètres locaux (le modèle terraform.tfvars.example est commité)
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars

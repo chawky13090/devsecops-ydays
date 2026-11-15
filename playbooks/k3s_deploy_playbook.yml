@@ -1,9 +1,10 @@
 ---
 # Deux topologies, choisies par l'inventaire :
 #  - groupe "k3s" seul (Azure) : chaque hôte est un cluster K3s à un nœud (CI/CD et test/prod séparés)
-#  - sous-groupes "k3s_server" + "k3s_agent" (Proxmox) : un cluster, serveur dédié au plan de contrôle,
-#    applications sur les agents, placées par le label devsecops.lab/role (nom de la VM sans "vm-k3s-")
-- name: Install K3s servers (CI/CD and test/prod clusters, or the dedicated control plane)
+#  - sous-groupes "k3s_server" + "k3s_agent" (Proxmox) : un cluster par valeur de k3s_cluster (ci, prod),
+#    chacun avec un serveur dédié au plan de contrôle et ses agents. Les clusters ne partagent rien :
+#    ni API, ni base, ni Secrets, ni jeton d'adhésion.
+- name: Install K3s servers (single-node clusters, or dedicated control planes)
   hosts: k3s:!k3s_agent
   remote_user: ansible-user
   become: false
@@ -11,24 +12,31 @@
     # Les Secrets Kubernetes sont chiffrés dans la base du cluster (sécurité)
     k3s_secrets_encryption: true
     k3s_role: server
-    k3s_server_dedicated: "{{ groups['k3s_agent'] | default([]) | length > 0 }}"
-    # Un namespace isolé par agent (ci, prod), seulement si le cluster a des agents
-    k3s_environments: "{{ groups['k3s_agent'] | default([]) | map('replace', 'vm-k3s-', '') | list }}"
+    # Agents de ce cluster (même k3s_cluster)
+    k3s_cluster_agents: >-
+      {{ groups['k3s_agent'] | default([]) | map('extract', hostvars)
+         | selectattr('k3s_cluster', 'defined') | selectattr('k3s_cluster', 'equalto', k3s_cluster | default(''))
+         | map(attribute='inventory_hostname') | list }}
+    k3s_server_dedicated: "{{ k3s_cluster_agents | length > 0 }}"
+    # Un namespace isolé portant le nom du cluster, épinglé sur ses agents
+    k3s_environments: "{{ [k3s_cluster] if k3s_server_dedicated | bool else [] }}"
   roles:
     - k3s
 
-- name: Install K3s agents (join the dedicated server)
+- name: Install K3s agents (join the server of their own cluster)
   hosts: k3s_agent
   remote_user: ansible-user
   become: false
   vars:
     k3s_secrets_encryption: true
     k3s_role: agent
-    k3s_server_host: "{{ groups['k3s_server'][0] }}"
+    k3s_server_host: >-
+      {{ groups['k3s_server'] | map('extract', hostvars) | selectattr('k3s_cluster', 'equalto', k3s_cluster)
+         | map(attribute='inventory_hostname') | first }}
     k3s_server_url: "https://{{ hostvars[k3s_server_host].ansible_host }}:6443"
     k3s_node_labels:
-      - "devsecops.lab/role={{ inventory_hostname | replace('vm-k3s-', '') }}"
+      - "devsecops.lab/role={{ k3s_cluster }}"
     # Label de placement posé depuis le serveur : NodeRestriction interdit à un agent de le changer lui-même
-    k3s_trusted_label: "node-restriction.kubernetes.io/role={{ inventory_hostname | replace('vm-k3s-', '') }}"
+    k3s_trusted_label: "node-restriction.kubernetes.io/role={{ k3s_cluster }}"
   roles:
     - k3s
