@@ -13,6 +13,10 @@ PROVIDER  ?= azure
 LAB       := providers/$(PROVIDER)/lab.sh
 # Inventaire généré par le provider, utilisé seulement depuis ton poste (IP publique + rebond)
 INV_PROV  := inventories/$(PROVIDER)/hosts.yml
+# Secrets propres à chaque lab (Azure garde son fichier historique) ; copiés sur vm-ansible sous lab.secrets.yml
+SECRETS   := .secrets/$(if $(filter azure,$(PROVIDER)),lab,$(PROVIDER)).secrets.yml
+ANSIBLE_IP = $$($(BIN)/ansible-inventory -i $(INV_PROV) --host vm-ansible | jq -r .ansible_host)
+GITLAB_IP  = $$($(BIN)/ansible-inventory -i $(INV_PROV) --list | jq -r '.gitlab.hosts[0] as $$h | ._meta.hostvars[$$h].ansible_host')
 GH_REPO   ?= chawky13090/devsecops-ydays
 
 export PATH := $(abspath $(BIN)):$(PATH)
@@ -61,9 +65,9 @@ controller: ## (une fois, depuis ton poste) Prépare le poste de pilotage vm-ans
 	$(BIN)/ansible-playbook -i $(INV_PROV) playbooks/ansible_controller_deploy_playbook.yml
 
 secrets: ## (ton poste) Génère les secrets s'ils n'existent pas, puis les copie sur vm-ansible
-	scripts/generate_secrets.sh
+	scripts/generate_secrets.sh $(SECRETS)
 	ssh -i $(SSH_KEY) ansible-user@$$(sed -n '/vm-ansible:/{n;s/.*ansible_host: //p}' $(INV_PROV)) 'mkdir -p -m 700 devsecops/.secrets'
-	scp -i $(SSH_KEY) .secrets/lab.secrets.yml ansible-user@$$(sed -n '/vm-ansible:/{n;s/.*ansible_host: //p}' $(INV_PROV)):devsecops/.secrets/
+	scp -i $(SSH_KEY) $(SECRETS) ansible-user@$$(sed -n '/vm-ansible:/{n;s/.*ansible_host: //p}' $(INV_PROV)):devsecops/.secrets/lab.secrets.yml
 
 gitlab-remote: ## (ton poste) Clé SSH + remote "gitlab" pour pousser vers le GitLab du lab
 	scripts/setup_gitlab_remote.sh
@@ -75,8 +79,18 @@ deploy: ## (sur vm-ansible) Déploie tout : socle, Molecule/Podman, K3s, GitLab,
 	@test -f .secrets/lab.secrets.yml || { echo "Secrets absents : lance 'make secrets' depuis ton poste"; exit 1; }
 	$(BIN)/ansible-playbook playbooks/site_playbook.yml -e @.secrets/lab.secrets.yml
 
+lab-all: ## (ton poste) TOUT en une commande : infra, poste de pilotage, secrets, déploiement Ansible
+	$(MAKE) lab-up
+	$(MAKE) controller
+	$(MAKE) secrets
+	$(MAKE) deploy-remote
+	@echo "Lab prêt. Semaphore : make tunnel-semaphore PROVIDER=$(PROVIDER) ; GitLab : make tunnel PROVIDER=$(PROVIDER)"
+
+deploy-remote: ## (ton poste) Met à jour le dépôt sur vm-ansible et y lance "make deploy"
+	ssh -i $(SSH_KEY) ansible-user@$(ANSIBLE_IP) 'cd devsecops && git pull --ff-only -q && make deploy'
+
 tunnel-semaphore: ## Tunnel SSH vers Semaphore (vm-ansible) : http://localhost:3000
 	ssh -i $(SSH_KEY) -N -L 3000:127.0.0.1:3000 ansible-user@$$(sed -n '/vm-ansible:/{n;s/.*ansible_host: //p}' $(INV_PROV))
 
 tunnel: ## Tunnel SSH vers vm-k3s-ci : https://localhost:8443
-	ssh -i $(SSH_KEY) -N -L 8443:10.104.1.30:443 ansible-user@$$(sed -n '/vm-ansible:/{n;s/.*ansible_host: //p}' $(INV_PROV))
+	ssh -i $(SSH_KEY) -N -L 8443:$(GITLAB_IP):443 ansible-user@$$(sed -n '/vm-ansible:/{n;s/.*ansible_host: //p}' $(INV_PROV))

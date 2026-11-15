@@ -55,11 +55,26 @@ cmd_power() {
   done
 }
 
+# IP des VMs du lab (sortie Terraform)
+lab_ips() { tf output -json vms 2>/dev/null | jq -r '.[]|split("  ")[1]' || true; }
+
+# Attend que toutes les VMs acceptent SSH (cloud-init termine en 1 à 2 min au premier démarrage)
+wait_ssh() {
+  local i
+  echo "Attente de SSH sur toutes les VMs..."
+  for i in $(seq 1 60); do
+    "$ROOT/.venv/bin/ansible" -i "$ROOT/inventories/proxmox/hosts.yml" all -m ping -o >/dev/null 2>&1 && { echo "VMs prêtes"; return 0; }
+    sleep 10
+  done
+  echo "Les VMs ne répondent pas en SSH après 10 min" >&2; exit 1
+}
+
 case "${1:-}" in
   plan) tf_init; tf plan -input=false ;;
-  up) tf_init; tf apply -input=false -auto-approve; tf output vms ;;
+  up) tf_init; tf apply -input=false -auto-approve; tf output vms; wait_ssh ;;
   inventory) tf_init; tf apply -input=false -auto-approve -target=local_file.inventory ;;
-  down) tf_init; tf destroy -input=false ;;
+  # Les VMs recréées auront de nouvelles clés d'hôte : on oublie les anciennes (sinon SSH refuse)
+  down) tf_init; ips=$(lab_ips); tf destroy -input=false && for ip in $ips; do ssh-keygen -R "$ip" >/dev/null 2>&1 || true; done ;;
   stop) cmd_power shutdown ;;
   start) cmd_power start ;;
   status) cmd_status ;;

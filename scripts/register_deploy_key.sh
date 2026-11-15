@@ -17,9 +17,16 @@ mkdir -p "$ROOT/.secrets"
 "$ROOT/.venv/bin/ansible" controleur -i "$INV" -m fetch \
   -a "src=/home/ansible-user/.ssh/id_github.pub dest=$CLE flat=yes" >/dev/null
 
-if gh repo deploy-key list -R "$REPO" | grep -qF "$TITRE"; then
+# On compare la CLÉ (pas seulement le titre) : un poste de pilotage recréé a une nouvelle clé ;
+# l'ancienne de même titre est alors retirée, puis la nouvelle ajoutée.
+CLE_PUB="$(awk '{print $1" "$2}' "$CLE")"
+LISTE="$(gh repo deploy-key list -R "$REPO")"
+if printf '%s\n' "$LISTE" | grep -qF "$CLE_PUB"; then
   echo "Clé de déploiement déjà enregistrée sur $REPO"
 else
+  printf '%s\n' "$LISTE" | awk -F'\t' -v t="$TITRE" '$2==t {print $1}' | while read -r id; do
+    gh repo deploy-key delete "$id" -R "$REPO" --yes && echo "Ancienne clé « $TITRE » retirée ($id)"
+  done
   gh repo deploy-key add "$CLE" -R "$REPO" -t "$TITRE"
   echo "Clé de déploiement ajoutée à $REPO (lecture seule)"
 fi

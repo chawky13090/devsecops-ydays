@@ -2,10 +2,10 @@
 # Génère .secrets/lab.secrets.yml (ignoré par git) : mots de passe aléatoires des outils du lab.
 # Idempotent : crée le fichier s'il manque et n'AJOUTE que les clés absentes, sans jamais modifier une valeur
 # existante. Relancer le script est donc sans risque, et un nouvel outil ajoute sa clé sans casser les autres.
-# Usage : scripts/generate_secrets.sh
+# Usage : scripts/generate_secrets.sh [fichier]  (un fichier par lab : Azure lab.secrets.yml, Proxmox proxmox.secrets.yml)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FICHIER="$ROOT/.secrets/lab.secrets.yml"
+FICHIER="${1:-$ROOT/.secrets/lab.secrets.yml}"
 
 # Clés attendues : "nom_de_la_variable|commentaire"
 CLES=(
