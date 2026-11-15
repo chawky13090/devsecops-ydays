@@ -81,10 +81,17 @@ deploy: ## (sur vm-ansible) Déploie tout : socle, Molecule/Podman, K3s, GitLab,
 
 lab-all: ## (ton poste) TOUT en une commande : infra, poste de pilotage, secrets, déploiement Ansible
 	$(MAKE) lab-up
+	$(MAKE) inventory-check
 	$(MAKE) controller
 	$(MAKE) secrets
 	$(MAKE) deploy-remote
 	@echo "Lab prêt. Semaphore : make tunnel-semaphore PROVIDER=$(PROVIDER) ; GitLab : make tunnel PROVIDER=$(PROVIDER)"
+
+inventory-check: ## (ton poste) Vérifie que l'inventaire du poste de pilotage est commité et poussé (vm-ansible clone GitHub)
+	@f=inventories/$(PROVIDER)_lab/hosts.yml; [ "$(PROVIDER)" = azure ] && f=inventories/lab/hosts.yml; \
+	git ls-files --error-unmatch $$f >/dev/null 2>&1 && git diff --quiet HEAD -- $$f && git diff --quiet @{u} -- $$f \
+	  || { echo "$$f (généré par Terraform) n'est pas commité et poussé : vm-ansible ne le verrait pas."; \
+	       echo "  git add $$f && git commit -m 'Inventaire du lab' && git push   puis relance la commande"; exit 1; }
 
 deploy-remote: ## (ton poste) Met à jour le dépôt sur vm-ansible et y lance "make deploy"
 	ssh -i $(SSH_KEY) ansible-user@$(ANSIBLE_IP) 'export LC_ALL=C.UTF-8 LANG=C.UTF-8; cd devsecops && git pull --ff-only -q && make deploy'
